@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -41,6 +42,8 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, target, primaryTarg
 		return
 	}
 	defer clientConn.Close()
+	stopCloseClient := context.AfterFunc(r.Context(), func() { _ = clientConn.Close() })
+	defer stopCloseClient()
 	if !inst.trackHijackedConn(clientConn) {
 		return
 	}
@@ -93,9 +96,10 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, target, primaryTarg
 	}
 	host := net.JoinHostPort(dialTarget.Hostname(), port)
 	if dialScheme == "wss" {
-		upstreamConn, err = tls.DialWithDialer(dialer, "tcp", host, secureTLSConfig(dialTarget.Hostname()))
+		tlsDialer := tls.Dialer{NetDialer: dialer, Config: secureTLSConfig(dialTarget.Hostname())}
+		upstreamConn, err = tlsDialer.DialContext(r.Context(), "tcp", host)
 	} else {
-		upstreamConn, err = dialer.Dial("tcp", host)
+		upstreamConn, err = dialer.DialContext(r.Context(), "tcp", host)
 	}
 	if err != nil {
 		log.Printf("[WS] upstream dial error: %v", err)
@@ -103,6 +107,8 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, target, primaryTarg
 		return
 	}
 	defer upstreamConn.Close()
+	stopCloseUpstream := context.AfterFunc(r.Context(), func() { _ = upstreamConn.Close() })
+	defer stopCloseUpstream()
 
 	// Send upgrade request to upstream
 	if err := upstreamConn.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {

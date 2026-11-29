@@ -199,7 +199,13 @@ func (rt *shareUserRuntime) applyUpstreamUserID(r *http.Request, tokenHash strin
 	rt.mu.RLock()
 	entry, ok := rt.sessions[tokenHash]
 	rt.mu.RUnlock()
-	if !ok || entry.clientUID == "" || entry.upstreamUID == "" || strings.EqualFold(entry.clientUID, entry.upstreamUID) {
+	if ok {
+		entry.rewriteUpstreamUserID(r)
+	}
+}
+
+func (entry shareSessionEntry) rewriteUpstreamUserID(r *http.Request) {
+	if entry.clientUID == "" || entry.upstreamUID == "" || strings.EqualFold(entry.clientUID, entry.upstreamUID) {
 		return
 	}
 	rewriteEmbyRequestUserID(r, entry.clientUID, entry.upstreamUID)
@@ -512,6 +518,10 @@ func (rt *shareUserRuntime) handoffPersonalRouteSite(
 	next.siteID = targetSiteID
 	next.siteAccountID = chosenAccountID
 	next.egressNodeID = targetEgressNodeID
+	next.balanceOrderRevision = targetEgressDecision.balanceOrderRevision
+	next.edgeOrderRecovery = 0
+	next.edgeOrderAttempt = edgeOrderAttempt{}
+	next.edgeOrderRetryAt = time.Time{}
 	next.upstreamToken = newToken
 	next.upstreamUID = newUID
 	if next.clientUID == "" {
@@ -674,8 +684,8 @@ func (rt *shareUserRuntime) persistPersonalRouteSiteHandoff(ctx context.Context,
 	}
 
 	res, err := tx.ExecContext(ctx,
-		`UPDATE share_user_sessions SET site_id=?, site_account_id=?, egress_node_id=?, upstream_token_ciphertext=?, upstream_user_id=?, client_user_id=CASE WHEN client_user_id='' THEN ? ELSE client_user_id END, client_ip=?, last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND share_user_id=? AND site_id=?`,
-		next.siteID, next.siteAccountID, next.egressNodeID, upCipher, next.upstreamUID, next.clientUID, next.clientIP, tokenHash, prior.userID, prior.siteID,
+		`UPDATE share_user_sessions SET site_id=?, site_account_id=?, egress_node_id=?, upstream_token_ciphertext=?, upstream_user_id=?, client_user_id=CASE WHEN client_user_id='' THEN ? ELSE client_user_id END, client_ip=?, balance_order_revision=?, edge_order_recovery=0, edge_order_attempt='', last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND share_user_id=? AND site_id=?`,
+		next.siteID, next.siteAccountID, next.egressNodeID, upCipher, next.upstreamUID, next.clientUID, next.clientIP, next.balanceOrderRevision, tokenHash, prior.userID, prior.siteID,
 	)
 	if err != nil {
 		return 0, "", err

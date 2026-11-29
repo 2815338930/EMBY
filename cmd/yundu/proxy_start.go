@@ -422,17 +422,24 @@ func (pm *ProxyManager) StartSite(site Site) error {
 		var shareLogin *shareLoginPending
 		var shareUser *shareUserState
 		var shareSessionHash string
+		var finishShareActivity func()
+		finishEdgeFullRequest := func() {}
 		if pm.shares != nil {
 			if pm.shares.handleShareClientLogout(w, r, site.ID) {
 				return
 			}
-			var finishShareActivity func()
 			var handled bool
 			r, shareLogin, shareUser, shareSessionHash, finishShareActivity, handled = pm.shares.intercept(w, r, site, requestLogEntry.ClientIP)
 			if handled {
 				return
 			}
-			defer finishShareActivity()
+			defer func() {
+				finishShareActivity()
+				if site.EdgeRoutingMode == edgeRoutingModeEdgeFull && site.EdgePinnedNodeID == 0 && shareSessionHash != "" && isSharePlaybackStoppedRequest(r) {
+					pm.shares.recordEdgeFullStopResult(shareSessionHash, requestLogWriter.statusCode)
+				}
+				finishEdgeFullRequest()
+			}()
 			trafficMeter.setShareUser(shareUser)
 			if routeUserID, isPersonalRoute := shareRouteUserFromContext(r.Context()); isPersonalRoute {
 				virtualServerID := pm.shares.personalVirtualServerID(routeUserID)
@@ -455,20 +462,38 @@ func (pm *ProxyManager) StartSite(site Site) error {
 		}
 		var edgeFullResolved bool
 		var edgeFullDecision edgeRouteDecision
+		var edgeFullSession shareSessionEntry
 		if site.EdgeRoutingMode == edgeRoutingModeEdgeFull {
 			if shareSessionHash != "" && pm.shares != nil {
-				if handoffStatus, handoffMsg := pm.shares.maybeHandoffEdgeFull(r.Context(), inst, r, shareSessionHash, requestLogEntry.ClientIP, sharePreWatchingFromContext(r.Context())); handoffStatus != 0 {
+				lock := pm.shares.sessionHandoffLock(shareSessionHash)
+				lock.Lock()
+				handoffStatus, handoffMsg := pm.shares.maybeHandoffEdgeFull(r.Context(), inst, r, shareSessionHash, requestLogEntry.ClientIP)
+				var sessionExists bool
+				if handoffStatus == 0 {
+					r, edgeFullSession, sessionExists, finishEdgeFullRequest = pm.shares.admitEdgeFullRequest(r, shareSessionHash, site.ID)
+					if sessionExists && site.EdgePinnedNodeID <= 0 {
+						var blocked bool
+						var limit int
+						finishShareActivity, blocked, limit = pm.shares.acquireRequestActivity(edgeFullSession.userID, shareSessionHash, r, time.Now(), true)
+						if blocked {
+							handoffStatus = http.StatusTooManyRequests
+							handoffMsg = shareConcurrentStreamLimitMessage(limit)
+						}
+					}
+				}
+				lock.Unlock()
+				if handoffStatus != 0 {
 					writeShareJSONError(w, handoffStatus, handoffMsg)
 					return
 				}
+				if !sessionExists {
+					writeShareJSONError(w, http.StatusServiceUnavailable, "会话状态已变更，请重试")
+					return
 			}
-			var sessionEgressNodeID int64
-			if shareSessionHash != "" && pm.shares != nil {
-				sessionEgressNodeID, _ = pm.shares.sessionEgressNodeID(shareSessionHash)
 			}
 			var lockedNodeID int64
 			var edgeErr error
-			edgeFullDecision, lockedNodeID, edgeErr = resolveEdgeFullDecision(pm, site, requestLogEntry.ClientIP, sessionEgressNodeID, shareLogin != nil)
+			edgeFullDecision, lockedNodeID, edgeErr = resolveEdgeFullDecision(pm, site, requestLogEntry.ClientIP, edgeFullSession.egressNodeID, shareLogin != nil)
 			if edgeErr != nil {
 				writeShareJSONError(w, http.StatusServiceUnavailable, "当前绑定的从机离线或不可用，为保护源站账号安全已拦截本次请求")
 				return
@@ -476,6 +501,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			edgeFullResolved = true
 			if shareLogin != nil {
 				shareLogin.egressNodeID = lockedNodeID
+				shareLogin.balanceOrderRevision = edgeFullDecision.balanceOrderRevision
 			}
 			if edgeFullDecision.NodeID > 0 {
 				r = r.WithContext(withEdgeEgressTarget(r.Context(), edgeEgressTarget{
@@ -487,8 +513,13 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			}
 		}
 		if shareSessionHash != "" && pm.shares != nil {
+			if edgeFullResolved {
+				edgeFullSession.rewriteUpstreamToken(r)
+				edgeFullSession.rewriteUpstreamUserID(r)
+			} else {
 			pm.shares.applyUpstreamToken(r, shareSessionHash)
 			pm.shares.applyUpstreamUserID(r, shareSessionHash)
+			}
 			if observe := pm.shares.preparePlaybackTitleReport(inst, shareSessionHash, r); observe != nil {
 				defer func() {
 					if status := requestLogWriter.statusCode; status >= 200 && status < 300 {

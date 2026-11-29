@@ -102,6 +102,16 @@ func TestEdgeFullSeamlessHandoffAllDirectionsAndGuards(t *testing.T) {
 	var crossIPViolation string
 	var forceUID atomic.Value
 	forceUID.Store("uid-1")
+	var failSourceLogin atomic.Value
+	failSourceLogin.Store("")
+	var failSourceLogout atomic.Value
+	failSourceLogout.Store("")
+	var rejectExpiredSourceLogout atomic.Bool
+	streamOpen := make(chan struct{})
+	streamFinish := make(chan struct{})
+	var finishStream sync.Once
+	var startStream sync.Once
+	defer finishStream.Do(func() { close(streamFinish) })
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		edgeTag := r.Header.Get("X-Test-Edge")
@@ -139,6 +149,11 @@ func TestEdgeFullSeamlessHandoffAllDirectionsAndGuards(t *testing.T) {
 		events = append(events, upstreamEvent{r.Method, r.URL.Path, edgeTag, tok})
 		switch r.URL.Path {
 		case "/Users/AuthenticateByName":
+			if fail, _ := failSourceLogin.Load().(string); fail == edgeTag || fail == "all" {
+				mu.Unlock()
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
 			seq := tokenSeq.Add(1)
 			newTok := fmt.Sprintf("tok-%d", seq)
 			activeUpstreamTokens[newTok] = edgeTag
@@ -148,6 +163,11 @@ func TestEdgeFullSeamlessHandoffAllDirectionsAndGuards(t *testing.T) {
 			_, _ = fmt.Fprintf(w, `{"AccessToken":%q,"User":{"Id":%q}}`, newTok, uid)
 			return
 		case "/Sessions/Logout":
+			if fail, _ := failSourceLogout.Load().(string); fail == edgeTag {
+				mu.Unlock()
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
 			if bound, ok := activeUpstreamTokens[tok]; ok && bound != edgeTag {
 				crossIPViolation = fmt.Sprintf("Logout token %s bound to %s called from %s", tok, bound, edgeTag)
 			}
@@ -163,6 +183,11 @@ func TestEdgeFullSeamlessHandoffAllDirectionsAndGuards(t *testing.T) {
 			}
 			mu.Unlock()
 		}
+		if rejectExpiredSourceLogout.Load() && activeUpstreamTokens[tok] == "" {
+			mu.Unlock()
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 
 		switch r.URL.Path {
 		case "/Users/uid-1/Items":
@@ -171,6 +196,16 @@ func TestEdgeFullSeamlessHandoffAllDirectionsAndGuards(t *testing.T) {
 		case "/Videos/101/stream.mkv":
 			w.Header().Set("Content-Type", "video/x-matroska")
 			_, _ = fmt.Fprintf(w, "stream:%s:%s", edgeTag, tok)
+		case "/Videos/102/stream.mkv":
+			w.Header().Set("Content-Type", "video/x-matroska")
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			startStream.Do(func() { close(streamOpen) })
+			select {
+			case <-streamFinish:
+				_, _ = io.WriteString(w, "finished")
+			case <-r.Context().Done():
+			}
 		case "/Sessions/Playing", "/Sessions/Playing/Stopped":
 			w.WriteHeader(http.StatusNoContent)
 		default:
@@ -554,4 +589,161 @@ func TestEdgeFullSeamlessHandoffAllDirectionsAndGuards(t *testing.T) {
 	if _, exists := pm.shares.sessionEgressNodeID(shareTokenHash(lp3.AccessToken)); exists {
 		t.Fatalf("client-initiated logout should remove local session")
 	}
+
+	t.Run("manual balance reorder waits for playback and preserves the client credential", func(t *testing.T) {
+		setRoute("cm", ispStrategyBalance, edgeCMID, edgeCTID, 0)
+		edgeRT.mu.Lock()
+		edgeRT.nodes[edgeCMID].lastSeen = time.Now()
+		edgeRT.mu.Unlock()
+
+		client := &http.Client{CheckRedirect: noRedirect.CheckRedirect, Timeout: 5 * time.Second}
+		request := func(method, path, token string, body io.Reader) *http.Response {
+			t.Helper()
+			r, err := http.NewRequest(method, masterSrv.URL+path, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Header.Set("X-Real-IP", "2.2.2.2")
+			r.Header.Set("X-Emby-Token", token)
+			if body != nil {
+				r.Header.Set("Content-Type", "application/json")
+			}
+			resp, err := client.Do(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return resp
+		}
+		login := request(http.MethodPost, "/Users/AuthenticateByName", "", strings.NewReader(`{"Username":"bob","Pw":"bob-pass-123"}`))
+		var loginData struct{ AccessToken string }
+		if err := json.NewDecoder(login.Body).Decode(&loginData); err != nil {
+			t.Fatal(err)
+		}
+		_ = login.Body.Close()
+		token := loginData.AccessToken
+		status, node, originalSourceToken := callItems("2.2.2.2", token)
+		if status != http.StatusOK || node != "edge-cm" || originalSourceToken == "" {
+			t.Fatalf("initial balance route: %d %s", status, node)
+		}
+		redirect := request(http.MethodGet, "/Videos/102/stream.mkv?Static=true", token, nil)
+		_ = redirect.Body.Close()
+		oldURL := redirect.Header.Get("Location")
+		if redirect.StatusCode != http.StatusTemporaryRedirect || !strings.HasPrefix(oldURL, edgeCMSrv.URL) {
+			t.Fatalf("expected old edge redirect, got %d", redirect.StatusCode)
+		}
+		closeStream := func() { finishStream.Do(func() { close(streamFinish) }) }
+		defer closeStream()
+		stream := make(chan *http.Response, 1)
+		go func() {
+			resp, _ := client.Get(oldURL)
+			stream <- resp
+		}()
+		select {
+		case <-streamOpen:
+		case <-time.After(3 * time.Second):
+			t.Fatal("old stream did not reach the source")
+		}
+		setRoute("cm", ispStrategyBalance, edgeCTID, edgeCMID, 0)
+		status, node, _ = callItems("2.2.2.2", token)
+		if status != http.StatusOK || node != "edge-cm" {
+			t.Fatalf("active playback must keep B: %d %s", status, node)
+		}
+		stop := request(http.MethodPost, "/Sessions/Playing/Stopped", token, nil)
+		_ = stop.Body.Close()
+		if stop.StatusCode != http.StatusNoContent {
+			t.Fatalf("old source did not receive stop: %d", stop.StatusCode)
+		}
+		// The old edge can still report bytes already sent in the last Range.
+		pm.shares.recordExternalTraffic(bob.ID, shareTokenHash(token), 0, true, edgeCMID, "移动从机", time.Now())
+		status, node, _ = callItems("2.2.2.2", token)
+		if status != http.StatusOK || node != "edge-cm" {
+			t.Fatalf("a Range still running on B must defer the handoff: %d %s", status, node)
+		}
+		closeStream()
+		if resp := <-stream; resp != nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+		} else {
+			t.Fatal("old stream was cut off")
+		}
+		// Authentication from A fails after B is signed out. A new B source
+		// token is restored without replacing the client's original credential.
+		failSourceLogin.Store("edge-ct")
+		status, node, restoredSourceToken := callItems("2.2.2.2", token)
+		if status != http.StatusOK || node != "edge-cm" || restoredSourceToken == "" || restoredSourceToken == originalSourceToken {
+			t.Fatalf("source failure should restore B with the same client login: %d %s", status, node)
+		}
+		// A returns a token for a mismatched identity and its logout fails.
+		// A's token must be retired before attempting to recover B.
+		failSourceLogin.Store("")
+		failSourceLogout.Store("edge-ct")
+		forceUID.Store("uid-changed")
+		time.Sleep(2 * shareHandoffCooldown)
+		beforeMismatch := tokenSeq.Load()
+		if code, _, _ := callItems("2.2.2.2", token); code != http.StatusServiceUnavailable || tokenSeq.Load() != beforeMismatch+1 {
+			t.Fatalf("unretired target login must defer B recovery: %d", code)
+		}
+		if err := pm.shares.reload(); err != nil {
+			t.Fatal(err)
+		}
+		var attempt string
+		if err := db.db.QueryRow(`SELECT edge_order_attempt FROM share_user_sessions WHERE token_hash=?`, shareTokenHash(token)).Scan(&attempt); err != nil || !strings.Contains(attempt, `"cleanup"`) {
+			t.Fatalf("pending source token cleanup must survive reload: %v", err)
+		}
+		forceUID.Store("uid-1")
+		failSourceLogout.Store("")
+		// The source may already have invalidated A's token even though the
+		// previous logout confirmation was unavailable to the gateway.
+		mu.Lock()
+		delete(activeUpstreamTokens, fmt.Sprintf("tok-%d", beforeMismatch+1))
+		mu.Unlock()
+		rejectExpiredSourceLogout.Store(true)
+		time.Sleep(2 * shareHandoffCooldown)
+		if code, route, _ := callItems("2.2.2.2", token); code != http.StatusOK || route != "edge-cm" {
+			t.Fatalf("expected B to recover after confirmed A logout: %d %s", code, route)
+		}
+		rejectExpiredSourceLogout.Store(false)
+		failSourceLogin.Store("all")
+		time.Sleep(2 * shareHandoffCooldown)
+		status, _, _ = callItems("2.2.2.2", token)
+		if status != http.StatusServiceUnavailable {
+			t.Fatalf("failure on both source egresses = %d, want 503", status)
+		}
+		var recovery int
+		if err := db.db.QueryRow(`SELECT edge_order_recovery FROM share_user_sessions WHERE token_hash=?`, shareTokenHash(token)).Scan(&recovery); err != nil || recovery != edgeOrderOldLoggedOut {
+			t.Fatalf("source recovery must retain the local login in storage: step=%d err=%v", recovery, err)
+		}
+		if err := pm.shares.reload(); err != nil {
+			t.Fatal(err)
+		}
+		failSourceLogin.Store("")
+		time.Sleep(2 * shareHandoffCooldown)
+		beforeRetry := tokenSeq.Load()
+		var requests sync.WaitGroup
+		for range 4 {
+			requests.Go(func() {
+				code, route, sourceToken := callItems("2.2.2.2", token)
+				if code != http.StatusOK || route != "edge-ct" || sourceToken == restoredSourceToken {
+					t.Errorf("the same client credential should move to A on retry: %d %s", code, route)
+				}
+			})
+		}
+		requests.Wait()
+		if tokenSeq.Load() != beforeRetry+1 {
+			t.Fatal("concurrent homepage requests repeated the same handoff")
+		}
+		oldStream, err := client.Get(oldURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = oldStream.Body.Close()
+		if oldStream.StatusCode != http.StatusGone {
+			t.Fatalf("a retired B ticket reopened: %d", oldStream.StatusCode)
+		}
+		newStream := request(http.MethodGet, "/Videos/101/stream.mkv?Static=true", token, nil)
+		_ = newStream.Body.Close()
+		if newStream.StatusCode != http.StatusTemporaryRedirect || !strings.HasPrefix(newStream.Header.Get("Location"), edgeCTSrv.URL) {
+			t.Fatalf("next video must receive an A ticket, got %d", newStream.StatusCode)
+		}
+	})
 }

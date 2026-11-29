@@ -20,20 +20,6 @@ var (
 	shareHandoffLoginTimeout = 10 * time.Second
 )
 
-type sharePreWatchingContextKey struct{}
-
-func withSharePreWatching(ctx context.Context, watching bool) context.Context {
-	return context.WithValue(ctx, sharePreWatchingContextKey{}, watching)
-}
-
-func sharePreWatchingFromContext(ctx context.Context) bool {
-	if ctx == nil {
-		return false
-	}
-	v, _ := ctx.Value(sharePreWatchingContextKey{}).(bool)
-	return v
-}
-
 func isShareClientLogoutRequest(r *http.Request) bool {
 	if r == nil || r.Method != http.MethodPost || r.URL == nil {
 		return false
@@ -359,7 +345,13 @@ func (rt *shareUserRuntime) applyUpstreamToken(r *http.Request, tokenHash string
 	rt.mu.RLock()
 	entry, ok := rt.sessions[tokenHash]
 	rt.mu.RUnlock()
-	if !ok || entry.clientToken == "" || entry.upstreamToken == "" || entry.clientToken == entry.upstreamToken {
+	if ok {
+		entry.rewriteUpstreamToken(r)
+	}
+}
+
+func (entry shareSessionEntry) rewriteUpstreamToken(r *http.Request) {
+	if entry.clientToken == "" || entry.upstreamToken == "" || entry.clientToken == entry.upstreamToken {
 		return
 	}
 	rewriteEmbyRequestToken(r, entry.clientToken, entry.upstreamToken)
@@ -405,7 +397,6 @@ func (rt *shareUserRuntime) maybeHandoffEdgeFull(
 	r *http.Request,
 	tokenHash string,
 	clientIP string,
-	wasWatching bool,
 ) (int, string) {
 	if rt == nil || inst == nil || rt.pm == nil || rt.pm.edges == nil || tokenHash == "" {
 		return 0, ""
@@ -420,34 +411,28 @@ func (rt *shareUserRuntime) maybeHandoffEdgeFull(
 
 	rt.mu.RLock()
 	entry, ok := rt.sessions[tokenHash]
+	wasWatching := rt.activity[tokenHash].isWatching(time.Now())
 	rt.mu.RUnlock()
 	if !ok || entry.egressNodeID == 0 {
 		return 0, ""
 	}
-
-	eval := rt.pm.edges.evaluateEdgeFullHandoff(clientIP, entry.egressNodeID, entry.ispGroup)
-	if !eval.shouldHandoff {
-		return 0, ""
-	}
-	if wasWatching && eval.currentRoutable {
-		return 0, ""
-	}
-	if eval.currentRoutable && !entry.lastHandoffAt.IsZero() && time.Since(entry.lastHandoffAt) < shareHandoffCooldown {
-		return 0, ""
+	if entry.siteID != site.ID {
+		return http.StatusServiceUnavailable, "会话站点已变更，请重试"
 	}
 
-	// Serialize concurrent requests on this session so only one handoff executes.
-	lock := rt.sessionHandoffLock(tokenHash)
-	lock.Lock()
-	defer lock.Unlock()
-
-	rt.mu.RLock()
-	entry, ok = rt.sessions[tokenHash]
-	rt.mu.RUnlock()
-	if !ok || entry.egressNodeID == 0 {
-		return 0, ""
+	// The caller holds the session handoff lock through request admission.
+	eval := rt.pm.edges.evaluateEdgeFullHandoff(clientIP, entry.egressNodeID, entry.ispGroup, entry.balanceOrderRevision, tokenHash)
+	if !eval.shouldHandoff && entry.edgeOrderRecovery == 0 && eval.targetLockedID == entry.egressNodeID && eval.clientISPGroup != entry.ispGroup {
+		// The same egress won in the new ISP. Consume that ISP's current order
+		// so a later manual reorder uses the protected same-ISP handoff path.
+		entry.balanceOrderRevision = max(entry.balanceOrderRevision, eval.targetDecision.balanceOrderRevision)
+		entry.ispGroup = eval.clientISPGroup
+		entry.clientIP = clientIP
+		return rt.recordEdgeOrderState(tokenHash, entry)
 	}
-	eval = rt.pm.edges.evaluateEdgeFullHandoff(clientIP, entry.egressNodeID, entry.ispGroup)
+	if entry.edgeOrderRecovery != 0 || (eval.reorderPending && eval.currentRoutable && eval.currentAllowed) {
+		return rt.handoffEdgeBalanceOrder(ctx, inst, r, tokenHash, clientIP, entry, eval, wasWatching)
+	}
 	if !eval.shouldHandoff {
 		return 0, ""
 	}
@@ -534,7 +519,7 @@ func (rt *shareUserRuntime) maybeHandoffEdgeFull(
 	if newNodeName == "" {
 		newNodeName = rt.pm.edges.masterDisplayName()
 	}
-	status, message := rt.commitEdgeFullHandoff(tokenHash, entry, newToken, newUID, upCipher, clientIP, eval.clientISPGroup, eval.targetLockedID, newNodeName)
+	status, message := rt.commitEdgeFullHandoff(tokenHash, entry, newToken, newUID, upCipher, clientIP, eval.clientISPGroup, eval.targetLockedID, newNodeName, eval.targetDecision.balanceOrderRevision)
 	if status != 0 {
 		logoutUncommittedHandoffToken(ctx, inst, newToken, eval.targetDecision)
 		return status, message
@@ -545,7 +530,7 @@ func (rt *shareUserRuntime) maybeHandoffEdgeFull(
 	return 0, ""
 }
 
-func (rt *shareUserRuntime) commitEdgeFullHandoff(tokenHash string, prior shareSessionEntry, token, uid, cipher, clientIP, ispGroup string, nodeID int64, nodeName string) (int, string) {
+func (rt *shareUserRuntime) commitEdgeFullHandoff(tokenHash string, prior shareSessionEntry, token, uid, cipher, clientIP, ispGroup string, nodeID int64, nodeName string, orderRevision int64) (int, string) {
 	rt.sessionStoreMu.Lock()
 	defer rt.sessionStoreMu.Unlock()
 	rt.mu.RLock()
@@ -558,11 +543,15 @@ func (rt *shareUserRuntime) commitEdgeFullHandoff(tokenHash string, prior shareS
 	if !cur.sameHandoffSource(prior) {
 		return http.StatusServiceUnavailable, "会话状态已变更，请重试"
 	}
+	if clientIP == "" {
+		clientIP = cur.clientIP
+	}
+	orderRevision = max(orderRevision, cur.balanceOrderRevision)
 	res, err := rt.db.db.Exec(
-		`UPDATE share_user_sessions SET upstream_token_ciphertext=?, upstream_user_id=CASE WHEN upstream_user_id='' THEN ? ELSE upstream_user_id END, egress_node_id=?, client_ip=?, last_seen_at=CURRENT_TIMESTAMP
+		`UPDATE share_user_sessions SET upstream_token_ciphertext=?, upstream_user_id=CASE WHEN upstream_user_id='' THEN ? ELSE upstream_user_id END, egress_node_id=?, client_ip=?, balance_order_revision=?, edge_order_recovery=0, edge_order_attempt='', last_seen_at=CURRENT_TIMESTAMP
 		 WHERE token_hash=? AND share_user_id=? AND site_id=?
 		   AND NOT EXISTS (SELECT 1 FROM share_revoked_tokens WHERE token_hash=?)`,
-		cipher, uid, nodeID, clientIP, tokenHash, prior.userID, prior.siteID, tokenHash,
+		cipher, uid, nodeID, clientIP, orderRevision, tokenHash, prior.userID, prior.siteID, tokenHash,
 	)
 	if err != nil {
 		log.Printf("share session #%d edge_full handoff persist: %v", prior.userID, err)
@@ -579,6 +568,9 @@ func (rt *shareUserRuntime) commitEdgeFullHandoff(tokenHash string, prior shareS
 		cur.upstreamUID = uid
 	}
 	cur.egressNodeID = nodeID
+	cur.balanceOrderRevision = orderRevision
+	cur.edgeOrderRecovery = 0
+	cur.edgeOrderAttempt = edgeOrderAttempt{}
 	if clientIP != "" {
 		cur.clientIP = clientIP
 	}

@@ -111,6 +111,9 @@ func ensureShareUserSchema(ctx context.Context, conn *sql.Conn) error {
 		{"share_user_sessions", "upstream_token_ciphertext", "ALTER TABLE share_user_sessions ADD COLUMN upstream_token_ciphertext TEXT NOT NULL DEFAULT ''"},
 		{"share_user_sessions", "upstream_user_id", "ALTER TABLE share_user_sessions ADD COLUMN upstream_user_id TEXT NOT NULL DEFAULT ''"},
 		{"share_user_sessions", "client_user_id", "ALTER TABLE share_user_sessions ADD COLUMN client_user_id TEXT NOT NULL DEFAULT ''"},
+		{"share_user_sessions", "balance_order_revision", "ALTER TABLE share_user_sessions ADD COLUMN balance_order_revision INTEGER NOT NULL DEFAULT 0"},
+		{"share_user_sessions", "edge_order_recovery", "ALTER TABLE share_user_sessions ADD COLUMN edge_order_recovery INTEGER NOT NULL DEFAULT 0"},
+		{"share_user_sessions", "edge_order_attempt", "ALTER TABLE share_user_sessions ADD COLUMN edge_order_attempt TEXT NOT NULL DEFAULT ''"},
 	} {
 		var exists int
 		if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('"+column.table+"') WHERE name=?", column.name).Scan(&exists); err != nil {
@@ -193,6 +196,12 @@ type shareSessionActivity struct {
 	draining       bool
 	drainingSince  time.Time
 	mediaTitle     sharePlaybackTitleState
+	edgeFullRequests             int
+	edgeFullStops                int
+	edgeFullIdle                 chan struct{}
+	edgeFullSockets              map[*http.Request]edgeFullSocket
+	edgeFullStopped              bool
+	edgeFullStopUnconfirmedUntil time.Time
 }
 
 func (a *shareSessionActivity) isWatching(now time.Time) bool {
@@ -227,6 +236,10 @@ type shareSessionEntry struct {
 	clientIP         string
 	ispGroup         string
 	lastHandoffAt    time.Time
+	balanceOrderRevision int64
+	edgeOrderRecovery    int
+	edgeOrderAttempt     edgeOrderAttempt
+	edgeOrderRetryAt     time.Time
 	lastSiteSwitchAt time.Time
 }
 
@@ -405,17 +418,23 @@ func (rt *shareUserRuntime) reload() error {
 	}
 	siteRows.Close()
 
-	sessionRows, err := rt.db.db.Query(`SELECT token_hash, share_user_id, site_id, site_account_id, egress_node_id, token_ciphertext, upstream_token_ciphertext, client_user_id, upstream_user_id, device_id, device_name, client, client_ip FROM share_user_sessions`)
+	sessionRows, err := rt.db.db.Query(`SELECT token_hash, share_user_id, site_id, site_account_id, egress_node_id, token_ciphertext, upstream_token_ciphertext, client_user_id, upstream_user_id, device_id, device_name, client, client_ip, balance_order_revision, edge_order_recovery, edge_order_attempt FROM share_user_sessions`)
 	if err != nil {
 		return err
 	}
 	sessions := make(map[string]shareSessionEntry)
 	for sessionRows.Next() {
-		var hash, tokenCipher, upTokenCipher string
+		var hash, tokenCipher, upTokenCipher, orderAttempt string
 		var entry shareSessionEntry
-		if err := sessionRows.Scan(&hash, &entry.userID, &entry.siteID, &entry.siteAccountID, &entry.egressNodeID, &tokenCipher, &upTokenCipher, &entry.clientUID, &entry.upstreamUID, &entry.deviceID, &entry.deviceName, &entry.clientName, &entry.clientIP); err != nil {
+		if err := sessionRows.Scan(&hash, &entry.userID, &entry.siteID, &entry.siteAccountID, &entry.egressNodeID, &tokenCipher, &upTokenCipher, &entry.clientUID, &entry.upstreamUID, &entry.deviceID, &entry.deviceName, &entry.clientName, &entry.clientIP, &entry.balanceOrderRevision, &entry.edgeOrderRecovery, &orderAttempt); err != nil {
 			sessionRows.Close()
 			return err
+		}
+		if orderAttempt != "" {
+			if err := json.Unmarshal([]byte(orderAttempt), &entry.edgeOrderAttempt); err != nil {
+				sessionRows.Close()
+				return fmt.Errorf("load edge order transition for user %d: %w", entry.userID, err)
+			}
 		}
 		if entry.clientUID == "" && entry.upstreamUID != "" {
 			entry.clientUID = entry.upstreamUID
@@ -526,6 +545,7 @@ func (rt *shareUserRuntime) reload() error {
 	for hash, entry := range sessions {
 		if prev, exists := prevSessions[hash]; exists {
 			entry.loginGeneration = prev.loginGeneration
+			entry.edgeOrderRetryAt = prev.edgeOrderRetryAt
 			if !prev.lastHandoffAt.IsZero() {
 				entry.lastHandoffAt = prev.lastHandoffAt
 			}
@@ -1015,6 +1035,9 @@ func (rt *shareUserRuntime) acquireRequestActivity(userID int64, tokenHash strin
 		act.playing = true
 		act.lastPlaybackAt = now
 	}
+	if isStart || isMedia {
+		act.edgeFullStopped = false
+	}
 	if isMedia {
 		act.activeStreams++
 		act.lastPlaybackAt = now
@@ -1035,7 +1058,11 @@ func (rt *shareUserRuntime) acquireRequestActivity(userID int64, tokenHash strin
 				if act.activeStreams > 0 {
 					act.activeStreams--
 				}
-				act.lastPlaybackAt = time.Now()
+				if act.edgeFullStopped && act.activeStreams == 0 {
+					act.lastPlaybackAt = time.Time{}
+				} else {
+					act.lastPlaybackAt = time.Now()
+				}
 				if act.draining {
 					rt.scheduleDrainSweepLocked()
 				}
@@ -1343,6 +1370,7 @@ type shareLoginPending struct {
 	client          string
 	clientIP        string
 	egressNodeID    int64
+	balanceOrderRevision int64
 	virtualServerID string
 	parsed          *shareLoginBody
 	candidates      []shareUpstreamCandidate
@@ -1421,7 +1449,6 @@ func (rt *shareUserRuntime) intercept(w http.ResponseWriter, r *http.Request, si
 			}
 		}
 		last := rt.lastSeen[hash]
-		wasWatching := act != nil && act.isWatching(now)
 		prevClientIP := entry.clientIP
 		rt.mu.RUnlock()
 		if reason != "" {
@@ -1455,12 +1482,14 @@ func (rt *shareUserRuntime) intercept(w http.ResponseWriter, r *http.Request, si
 			report.at = now
 			r = r.WithContext(context.WithValue(r.Context(), playbackTitleReportKey{}, report))
 		}
+		if site.EdgeRoutingMode == edgeRoutingModeEdgeFull && site.EdgePinnedNodeID <= 0 {
+			return r, nil, state, hash, noop, false
+		}
 		finish, blocked, limit := rt.acquireRequestActivity(entry.userID, hash, r, now, true)
 		if blocked {
 			writeShareJSONError(w, http.StatusTooManyRequests, shareConcurrentStreamLimitMessage(limit))
 			return r, nil, nil, "", noop, true
 		}
-		r = r.WithContext(withSharePreWatching(r.Context(), wasWatching))
 		return r, nil, state, hash, finish, false
 	}
 	// Dynamic playback routes carry no Emby token; attribute them through the
@@ -1494,6 +1523,9 @@ func (rt *shareUserRuntime) intercept(w http.ResponseWriter, r *http.Request, si
 			}
 			writeShareJSONError(w, http.StatusUnauthorized, msg)
 			return r, nil, nil, "", noop, true
+		}
+		if site.EdgeRoutingMode == edgeRoutingModeEdgeFull && site.EdgePinnedNodeID <= 0 && tokenHash != "" {
+			return r, nil, state, tokenHash, noop, false
 		}
 		finish, blocked, limit := rt.acquireRequestActivity(userID, tokenHash, r, now, isShareActiveMediaRequest(r))
 		if blocked {
@@ -1891,6 +1923,7 @@ func (rt *shareUserRuntime) registerSession(pending *shareLoginPending, token st
 		clientName:    pending.client,
 		clientIP:      pending.clientIP,
 		ispGroup:      ispGroup,
+		balanceOrderRevision: pending.balanceOrderRevision,
 	}
 	rt.lastSeen[hash] = time.Now()
 	if act := rt.activity[hash]; act != nil {
@@ -1913,8 +1946,8 @@ func (rt *shareUserRuntime) persistRegisteredSession(pending *shareLoginPending,
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT INTO share_user_sessions(token_hash, share_user_id, site_id, site_account_id, egress_node_id, token_ciphertext, upstream_token_ciphertext, client_user_id, upstream_user_id, device_id, device_name, client, client_ip) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(token_hash) DO UPDATE SET share_user_id=excluded.share_user_id, site_id=excluded.site_id, site_account_id=excluded.site_account_id, egress_node_id=excluded.egress_node_id, token_ciphertext=excluded.token_ciphertext, upstream_token_ciphertext=excluded.upstream_token_ciphertext, client_user_id=excluded.client_user_id, upstream_user_id=excluded.upstream_user_id, device_id=excluded.device_id, device_name=excluded.device_name, client=excluded.client, client_ip=excluded.client_ip, last_seen_at=CURRENT_TIMESTAMP`,
-		hash, pending.user.id, pending.siteID, pending.currentAccountID(), pending.egressNodeID, ciphertext, "", upstreamUID, upstreamUID, pending.deviceID, pending.device, pending.client, pending.clientIP); err != nil {
+	if _, err := tx.Exec(`INSERT INTO share_user_sessions(token_hash, share_user_id, site_id, site_account_id, egress_node_id, token_ciphertext, upstream_token_ciphertext, client_user_id, upstream_user_id, device_id, device_name, client, client_ip, balance_order_revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(token_hash) DO UPDATE SET share_user_id=excluded.share_user_id, site_id=excluded.site_id, site_account_id=excluded.site_account_id, egress_node_id=excluded.egress_node_id, token_ciphertext=excluded.token_ciphertext, upstream_token_ciphertext=excluded.upstream_token_ciphertext, client_user_id=excluded.client_user_id, upstream_user_id=excluded.upstream_user_id, device_id=excluded.device_id, device_name=excluded.device_name, client=excluded.client, client_ip=excluded.client_ip, balance_order_revision=excluded.balance_order_revision, edge_order_recovery=0, edge_order_attempt='', last_seen_at=CURRENT_TIMESTAMP`,
+		hash, pending.user.id, pending.siteID, pending.currentAccountID(), pending.egressNodeID, ciphertext, "", upstreamUID, upstreamUID, pending.deviceID, pending.device, pending.client, pending.clientIP, pending.balanceOrderRevision); err != nil {
 		return err
 	}
 	// Upstreams may hand the same token back to a device that signs in again.
@@ -2025,6 +2058,7 @@ type shareStoredSession struct {
 	SessionID          string `json:"session_id,omitempty"`
 	ciphertext         string
 	upstreamCiphertext string
+	orderAttempt       edgeOrderAttempt
 	egressNodeID       int64
 	lastSeen           time.Time
 	SiteID       int64  `json:"site_id"`
@@ -2317,6 +2351,9 @@ func (rt *shareUserRuntime) revokeSessionLocked(tokenHash string) (shareStoredSe
 }
 
 func (rt *shareUserRuntime) logoutStoredShareSession(ctx context.Context, session shareStoredSession) {
+	if session.orderAttempt.CleanupCipher != "" {
+		rt.logoutStoredOrderAttempt(ctx, session.SiteID, session.orderAttempt)
+	}
 	activeCipher := session.upstreamCiphertext
 	if activeCipher == "" {
 		activeCipher = session.ciphertext
@@ -2365,13 +2402,17 @@ func (rt *shareUserRuntime) persistSessionRevocation(tokenHash string) (session 
 		return session, false, err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRow(`SELECT token_ciphertext, upstream_token_ciphertext, site_id, egress_node_id FROM share_user_sessions WHERE token_hash=?`, tokenHash).
-		Scan(&session.ciphertext, &session.upstreamCiphertext, &session.SiteID, &session.egressNodeID)
+	var orderAttempt string
+	err = tx.QueryRow(`SELECT token_ciphertext, upstream_token_ciphertext, site_id, egress_node_id, edge_order_attempt FROM share_user_sessions WHERE token_hash=?`, tokenHash).
+		Scan(&session.ciphertext, &session.upstreamCiphertext, &session.SiteID, &session.egressNodeID, &orderAttempt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return session, false, nil
 	}
 	if err != nil {
 		return session, false, err
+	}
+	if orderAttempt != "" {
+		_ = json.Unmarshal([]byte(orderAttempt), &session.orderAttempt)
 	}
 	if _, err := tx.Exec(`INSERT INTO share_revoked_tokens(token_hash, site_id) VALUES(?,?) ON CONFLICT(token_hash) DO UPDATE SET site_id=excluded.site_id, revoked_at=CURRENT_TIMESTAMP`, tokenHash, session.SiteID); err != nil {
 		return session, false, err
@@ -2500,15 +2541,33 @@ func newShareLogoutFunc(transport http.RoundTripper, target *url.URL, policy UAH
 		request.Header.Set("User-Agent", sanitizeShareHandoffUserAgent(clientHdrs.UserAgent))
 		request.Header.Set("X-Emby-Token", token)
 		authVersion := quoteEmbyAuthValue(clientHdrs.ClientVersion, "4.8.10")
-		request.Header.Set("X-Emby-Authorization", fmt.Sprintf(`MediaBrowser Client="Yundu", Device="Yundu", DeviceId="yundu-share", Version="%s", Token="%s"`, authVersion, token))
+		identity, strict := ctx.Value(edgeOrderStrictLogout{}).(edgeOrderLogoutIdentity)
+		client := quoteEmbyAuthValue(identity.client, "Yundu")
+		device := quoteEmbyAuthValue(identity.device, "Yundu")
+		deviceIDFallback := "yundu-share"
+		if strict {
+			deviceIDFallback = "yundu-share-handoff"
+		}
+		deviceID := quoteEmbyAuthValue(identity.deviceID, deviceIDFallback)
+		request.Header.Set("X-Emby-Authorization", fmt.Sprintf(`MediaBrowser Client="%s", Device="%s", DeviceId="%s", Version="%s", Token="%s"`, client, device, deviceID, authVersion, token))
 		applyUAHeaderPolicy(request.Header, policy)
 		headers.apply(request.Header, &endpoint)
-		response, err := (&http.Client{Transport: transport, Timeout: shareLogoutTimeout}).Do(request)
+		clientHTTP := &http.Client{Transport: transport, Timeout: shareLogoutTimeout}
+		if strict {
+			clientHTTP.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		}
+		response, err := clientHTTP.Do(request)
 		if err != nil {
 			return err
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
 		_ = response.Body.Close()
+		if strict && (response.StatusCode < 200 || response.StatusCode >= 300) {
+			_, viaEdge := edgeEgressTargetFrom(ctx)
+			if response.StatusCode != http.StatusUnauthorized || (viaEdge && response.Header.Get(edgeOrderSourceUnauthorizedHeader) != "1") {
+				return fmt.Errorf("upstream logout returned %d", response.StatusCode)
+			}
+		}
 		if response.StatusCode >= 400 &&
 			response.StatusCode != http.StatusUnauthorized &&
 			response.StatusCode != http.StatusNotFound &&
@@ -2732,6 +2791,14 @@ func reencryptShareSecrets(tx *sql.Tx, oldKey, newKey []byte) error {
 		return err
 	} else if hasUpToken {
 		if err := migrate("SELECT token_hash, upstream_token_ciphertext FROM share_user_sessions", "UPDATE share_user_sessions SET upstream_token_ciphertext=? WHERE token_hash=?"); err != nil {
+			return err
+		}
+	}
+	if hasOrderAttempt, err := backupSQLiteColumnExists(tx, "share_user_sessions", "edge_order_attempt"); err != nil {
+		return err
+	} else if hasOrderAttempt {
+		if err := migrate(`SELECT token_hash, COALESCE(json_extract(edge_order_attempt, '$.cleanup'), '') FROM share_user_sessions WHERE edge_order_attempt<>''`,
+			`UPDATE share_user_sessions SET edge_order_attempt=json_set(edge_order_attempt, '$.cleanup', ?) WHERE token_hash=?`); err != nil {
 			return err
 		}
 	}

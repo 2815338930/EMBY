@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"errors"
 	"fmt"
 	"io"
@@ -178,6 +179,12 @@ func (t *edgeEgressTransport) roundTripToEdge(req *http.Request, target edgeEgre
 	}
 	resp.Header.Del(edgeEgressMarkerHeader)
 	resp.Header.Del(edgeAgentDynamicGuardHeader)
+	ack := resp.Header.Get(edgeOrderSourceUnauthorizedHeader)
+	resp.Header.Del(edgeOrderSourceUnauthorizedHeader)
+	if req.Context().Value(edgeOrderStrictLogout{}) != nil && resp.StatusCode == http.StatusUnauthorized &&
+		hmac.Equal([]byte(ack), []byte(edgeOrderSourceUnauthorizedAck(target.Token, sealed))) {
+		resp.Header.Set(edgeOrderSourceUnauthorizedHeader, "1")
+	}
 	resp.Request = req
 	return resp, nil
 }
@@ -290,6 +297,7 @@ func writeEdgePlaybackRedirectWithGuard(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	}
+	now := time.Now()
 	ticket := edgePlaybackTicket{
 		NodeID:       decision.NodeID,
 		SiteID:       site.ID,
@@ -302,7 +310,8 @@ func writeEdgePlaybackRedirectWithGuard(w http.ResponseWriter, r *http.Request, 
 		SpeedMbps:    speedMbps,
 		FollowRedir:  followRedir,
 		DynamicGuard: dynamicGuard,
-		ExpiresAt:    time.Now().Add(edgeTicketTTL).Unix(),
+		ExpiresAt:    now.Add(edgeTicketTTL).Unix(),
+		IssuedAt:     now.UnixNano(),
 	}
 	sealed, err := sealEdgePlaybackTicket(decision.Token, ticket)
 	if err != nil {

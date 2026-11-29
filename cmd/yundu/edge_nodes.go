@@ -119,6 +119,7 @@ func ensureEdgeNodeSchema(ctx context.Context, conn *sql.Conn) error {
 	}
 	for _, col := range []struct{ table, name, alter string }{
 		{"isp_group_settings", "strategy", `ALTER TABLE isp_group_settings ADD COLUMN strategy TEXT NOT NULL DEFAULT 'priority'`},
+		{"isp_group_settings", "balance_order_revision", `ALTER TABLE isp_group_settings ADD COLUMN balance_order_revision INTEGER NOT NULL DEFAULT 0`},
 		{"edge_nodes", "total_bytes_in", `ALTER TABLE edge_nodes ADD COLUMN total_bytes_in INTEGER NOT NULL DEFAULT 0`},
 		{"edge_nodes", "total_bytes_out", `ALTER TABLE edge_nodes ADD COLUMN total_bytes_out INTEGER NOT NULL DEFAULT 0`},
 		{"edge_nodes", "auto_https", `ALTER TABLE edge_nodes ADD COLUMN auto_https INTEGER NOT NULL DEFAULT 0`},
@@ -368,6 +369,7 @@ type edgePlaybackTicket struct {
 	FollowRedir  bool                    `json:"fr,omitempty"`
 	DynamicGuard *edgeDynamicGuardPolicy `json:"dg,omitempty"`
 	ExpiresAt    int64                   `json:"exp"`
+	IssuedAt     int64                   `json:"iat,omitempty"`
 }
 
 func sealEdgePlaybackTicket(token string, ticket edgePlaybackTicket) (string, error) {
@@ -767,6 +769,7 @@ type edgeNodeRuntime struct {
 	routes               map[string][]ispRouteRule // isp_group -> ordered rules
 	blocked              map[string]bool           // isp_group -> block_connect enabled
 	strategies           map[string]string         // isp_group -> priority | auto | balance
+	balanceOrderRevisions map[string]int64
 	speedMetrics         map[int64]map[string]edgeNodeSpeedMetric
 	rrCounters           map[string]*atomic.Uint64
 	blockNonMainland     bool
@@ -859,7 +862,14 @@ func (rt *edgeNodeRuntime) reload() error {
 	}
 	rows.Close()
 
-	routeRows, err := rt.db.db.Query(`SELECT isp_group, node_id, sort_order, enabled, schedule_mode, schedule_start, schedule_end FROM isp_route_rules ORDER BY isp_group, sort_order, node_id`)
+	// Publish a single snapshot of the rules and their order revisions, even
+	// if another administrator saves a reorder during this reload.
+	routeSnapshot, err := rt.db.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer routeSnapshot.Rollback()
+	routeRows, err := routeSnapshot.Query(`SELECT isp_group, node_id, sort_order, enabled, schedule_mode, schedule_start, schedule_end FROM isp_route_rules ORDER BY isp_group, sort_order, node_id`)
 	if err != nil {
 		return err
 	}
@@ -892,17 +902,19 @@ func (rt *edgeNodeRuntime) reload() error {
 
 	blocked := make(map[string]bool, len(allISPGroups))
 	strategies := make(map[string]string, len(allISPGroups))
+	balanceOrderRevisions := make(map[string]int64, len(allISPGroups))
 	for _, g := range allISPGroups {
 		strategies[g] = ispStrategyPriority
 	}
 	blockNonMainland := false
 	edgeBindClientIP := true
 	edgeBindClientIPMode := edgeIPModeCompatible
-	if settingRows, err := rt.db.db.Query(`SELECT isp_group, block_connect, strategy FROM isp_group_settings`); err == nil {
+	if settingRows, err := routeSnapshot.Query(`SELECT isp_group, block_connect, strategy, balance_order_revision FROM isp_group_settings`); err == nil {
 		for settingRows.Next() {
 			var group, strategy string
 			var block int
-			if err := settingRows.Scan(&group, &block, &strategy); err == nil {
+			var orderRevision int64
+			if err := settingRows.Scan(&group, &block, &strategy, &orderRevision); err == nil {
 				if group == ispSettingNonMainlandKey {
 					if block != 0 {
 						blockNonMainland = true
@@ -915,6 +927,7 @@ func (rt *edgeNodeRuntime) reload() error {
 						edgeBindClientIPMode = edgeIPModeCompatible
 					}
 				} else if validISPGroup(group) {
+					balanceOrderRevisions[group] = orderRevision
 					if block != 0 {
 						blocked[group] = true
 					}
@@ -924,7 +937,16 @@ func (rt *edgeNodeRuntime) reload() error {
 				}
 			}
 		}
+		err := settingRows.Err()
 		settingRows.Close()
+		if err != nil {
+			return err
+		}
+	} else {
+		return err
+	}
+	if err := routeSnapshot.Commit(); err != nil {
+		return err
 	}
 
 	speedMap := rt.loadSpeedMetricsFromDB()
@@ -1055,6 +1077,7 @@ func (rt *edgeNodeRuntime) reload() error {
 	rt.routes = routes
 	rt.blocked = blocked
 	rt.strategies = strategies
+	rt.balanceOrderRevisions = balanceOrderRevisions
 	rt.speedMetrics = speedMap
 	rt.blockNonMainland = blockNonMainland
 	rt.edgeBindClientIP = edgeBindClientIP
@@ -1280,6 +1303,7 @@ type edgeRouteDecision struct {
 	Token         string
 	Blocked       bool
 	BlockReason   string // "non_mainland" or "group"
+	balanceOrderRevision int64
 }
 
 // isClientBlocked checks whether the client IP should be rejected on Emby site
@@ -1443,6 +1467,7 @@ func (rt *edgeNodeRuntime) selectEgressTargetLocked(group string, watchingCounts
 		ISPLabel: ispGroupLabel(group),
 		NodeID:   0,
 		NodeName: rt.masterDisplayNameLocked(),
+		balanceOrderRevision: rt.balanceOrderRevisions[group],
 	}
 	rules := rt.routes[group]
 	strategy := rt.strategyForGroupLocked(group)
@@ -1541,12 +1566,13 @@ type edgeHandoffEval struct {
 	targetLockedID  int64
 	shouldHandoff   bool
 	reason          string
+	reorderPending  bool
 }
 
 // evaluateEdgeFullHandoff determines whether an idle edge_full session should
 // seamlessly hand off from currentNodeID (-1=master, >0=edge) to a better node
 // for clientIP while respecting balance/auto stability and egress capability.
-func (rt *edgeNodeRuntime) evaluateEdgeFullHandoff(clientIP string, currentNodeID int64, currentISPGroup string) edgeHandoffEval {
+func (rt *edgeNodeRuntime) evaluateEdgeFullHandoff(clientIP string, currentNodeID int64, currentISPGroup string, seenOrderRevision int64, tokenHash string) edgeHandoffEval {
 	group := rt.lookupISPGroup(clientIP)
 	eval := edgeHandoffEval{
 		clientISPGroup: group,
@@ -1562,7 +1588,7 @@ func (rt *edgeNodeRuntime) evaluateEdgeFullHandoff(clientIP string, currentNodeI
 	var watchingCounts map[int64]int
 	hasShareCounts := false
 	if rt.pm != nil && rt.pm.shares != nil {
-		watchingCounts = rt.pm.shares.activeWatchingCountsByNode(now, "")
+		watchingCounts = rt.pm.shares.activeWatchingCountsByNode(now, tokenHash)
 		hasShareCounts = true
 	}
 	rt.mu.RLock()
@@ -1590,6 +1616,7 @@ func (rt *edgeNodeRuntime) evaluateEdgeFullHandoff(clientIP string, currentNodeI
 
 	ispChanged := currentISPGroup != "" && group != currentISPGroup
 	eval.targetDecision, eval.targetLockedID = rt.selectEgressTargetLocked(group, watchingCounts, hasShareCounts, now)
+	eval.reorderPending = eval.strategy == ispStrategyBalance && !ispChanged && eval.targetDecision.balanceOrderRevision > seenOrderRevision
 
 	if currentNodeID == 0 || eval.targetLockedID == currentNodeID {
 		return eval
@@ -1607,6 +1634,11 @@ func (rt *edgeNodeRuntime) evaluateEdgeFullHandoff(clientIP string, currentNodeI
 	if ispChanged {
 		eval.shouldHandoff = true
 		eval.reason = "isp_changed"
+		return eval
+	}
+	if eval.reorderPending {
+		eval.shouldHandoff = true
+		eval.reason = "balance_order_changed"
 		return eval
 	}
 	if eval.strategy == ispStrategyPriority {
@@ -2726,6 +2758,23 @@ func (a *App) buildISPRouteGroups() []ispRouteGroupView {
 }
 
 // GET/PUT /api/isp-routes
+func ispRouteNodeOrder(tx *sql.Tx, group string) ([]int64, error) {
+	rows, err := tx.Query(`SELECT node_id FROM isp_route_rules WHERE isp_group=? ORDER BY sort_order, node_id`, group)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var order []int64
+	for rows.Next() {
+		var nodeID int64
+		if err := rows.Scan(&nodeID); err != nil {
+			return nil, err
+		}
+		order = append(order, nodeID)
+	}
+	return order, rows.Err()
+}
+
 func (a *App) handleISPRoutes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
@@ -2822,6 +2871,22 @@ func (a *App) handleISPRoutes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
+		var previousOrder []int64
+		if len(req.Nodes) > 0 && (req.Strategy == nil || normalizedStrategy == ispStrategyBalance) {
+			var previousStrategy string
+			err := tx.QueryRow(`SELECT strategy FROM isp_group_settings WHERE isp_group=?`, req.Group).Scan(&previousStrategy)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				a.jsonErr(w, http.StatusInternalServerError, "读取线路配置失败")
+				return
+			}
+			if previousStrategy == ispStrategyBalance {
+				previousOrder, err = ispRouteNodeOrder(tx, req.Group)
+				if err != nil {
+					a.jsonErr(w, http.StatusInternalServerError, "读取线路排序失败")
+					return
+				}
+			}
+		}
 		if req.BlockNonMainland != nil {
 			if _, err := tx.Exec(`INSERT INTO isp_group_settings(isp_group, block_connect, updated_at) VALUES(?, ?, CURRENT_TIMESTAMP) ON CONFLICT(isp_group) DO UPDATE SET block_connect=excluded.block_connect, updated_at=CURRENT_TIMESTAMP`,
 				ispSettingNonMainlandKey, sqliteBool(*req.BlockNonMainland)); err != nil {
@@ -2933,6 +2998,19 @@ func (a *App) handleISPRoutes(w http.ResponseWriter, r *http.Request) {
 				if _, err := tx.Exec(`INSERT INTO isp_route_rules(isp_group, node_id, sort_order, enabled, schedule_mode, schedule_start, schedule_end) VALUES(?,?,?,1,?,?,?) ON CONFLICT(isp_group, node_id) DO UPDATE SET schedule_mode=excluded.schedule_mode, schedule_start=excluded.schedule_start, schedule_end=excluded.schedule_end`,
 					g, req.SchedulePatch.NodeID, nextOrder, patchMode, patchStart, patchEnd); err != nil {
 					a.jsonErr(w, http.StatusInternalServerError, "保存时段策略失败")
+					return
+				}
+			}
+		}
+		if len(previousOrder) > 0 {
+			order, err := ispRouteNodeOrder(tx, req.Group)
+			if err != nil {
+				a.jsonErr(w, http.StatusInternalServerError, "读取线路排序失败")
+				return
+			}
+			if !slices.Equal(previousOrder, order) && slices.Equal(slices.Sorted(slices.Values(previousOrder)), slices.Sorted(slices.Values(order))) {
+				if _, err := tx.Exec(`UPDATE isp_group_settings SET balance_order_revision=(SELECT COALESCE(MAX(balance_order_revision), 0)+1 FROM isp_group_settings) WHERE isp_group=?`, req.Group); err != nil {
+					a.jsonErr(w, http.StatusInternalServerError, "保存线路排序失败")
 					return
 				}
 			}
@@ -3664,6 +3742,11 @@ func (rt *shareUserRuntime) recordExternalTraffic(userID int64, tokenHash string
 	}
 	if tokenHash != "" && playing {
 		act := rt.activity[tokenHash]
+		if entry, exists := rt.sessions[tokenHash]; exists && entry.egressNodeID != 0 &&
+			(entry.balanceOrderRevision != 0 && entry.egressNodeID != nodeID || act != nil && act.edgeFullStopped) {
+			rt.mu.Unlock()
+			return
+		}
 		if act == nil {
 			act = &shareSessionActivity{}
 			rt.activity[tokenHash] = act

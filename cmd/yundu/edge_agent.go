@@ -267,6 +267,8 @@ type edgeAgent struct {
 	nodeEnabled    atomic.Bool
 	activeStreams  atomic.Int64
 	windowBytes    atomic.Int64
+	orderPlaybackMu sync.Mutex
+	orderPlaybacks  map[edgeOrderPlaybackKey]edgeOrderPlayback
 
 	certMu          sync.RWMutex
 	cert            *tls.Certificate
@@ -1292,6 +1294,10 @@ func (a *edgeAgent) handler() http.Handler {
 			a.handleEgressRequest(w, r)
 			return
 		}
+		if r.URL.Path == edgeOrderDrainPath {
+			a.handleOrderPlaybackDrain(w, r)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, edgeSpeedtestUIPathPrefix) {
 			a.handleSpeedtestDirectUIRequest(w, r)
 			return
@@ -1350,6 +1356,13 @@ func (a *edgeAgent) handler() http.Handler {
 			return
 		}
 
+		finishOrderPlayback, admitted := a.admitOrderPlayback(ticket)
+		if !admitted {
+			w.Header().Set("Cache-Control", "no-store")
+			writeShareJSONError(w, http.StatusGone, "旧播放已结束，请从影片入口重新播放")
+			return
+		}
+		defer finishOrderPlayback()
 		a.activeStreams.Add(1)
 		defer func() {
 			a.activeStreams.Add(-1)
@@ -1851,6 +1864,10 @@ func (a *edgeAgent) handleEgressRequest(w http.ResponseWriter, r *http.Request) 
 		w.Header().Set(edgeEgressMarkerHeader, "1")
 		writeShareJSONError(w, http.StatusBadGateway, "上游暂不可用")
 		return
+	}
+	resp.Header.Del(edgeOrderSourceUnauthorizedHeader)
+	if resp.StatusCode == http.StatusUnauthorized && r.Method == http.MethodPost && strings.HasSuffix(strings.ToLower(targetURL.Path), "/sessions/logout") {
+		resp.Header.Set(edgeOrderSourceUnauthorizedHeader, edgeOrderSourceUnauthorizedAck(a.cfg.Token, rawTicket))
 	}
 	writeEdgeEgressResponse(w, r, resp, false)
 }
