@@ -133,6 +133,9 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, target, primaryTarg
 		upstreamHeader.Set("Host", target.Host)
 	}
 	applySiteForwardedHost(upstreamHeader, r, inst.Site)
+	if inst != nil && inst.Site.CleanOrigin {
+		applyCleanOriginHeaders(upstreamHeader, target)
+	}
 	if viaEdge {
 		upstreamHeader.Set("Host", dialTarget.Host)
 		upstreamHeader.Set(edgeEgressTicketHeader, egressTicketSealed)

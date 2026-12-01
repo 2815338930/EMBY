@@ -124,6 +124,10 @@ func (a *App) handleTelegramMiniAppOverview(w http.ResponseWriter, r *http.Reque
 		a.jsonErr(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	if a.pm == nil {
+		a.jsonErr(w, http.StatusServiceUnavailable, "proxy manager unavailable")
+		return
+	}
 	a.pm.FlushTraffic()
 	snap, err := a.pm.TrafficSnapshot()
 	if err != nil {
