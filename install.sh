@@ -553,9 +553,25 @@ detect_platform() {
 }
 
 get_latest_version() {
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 \
-        --connect-timeout 15 -fsSL "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
-        | grep '"tag_name"' | head -1 | sed 's/.*"tag_name": *"//;s/".*//'
+    local version effective_url
+    version=$(
+        curl --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 \
+            --connect-timeout 15 -fsSL "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+            | grep '"tag_name"' | head -1 | sed 's/.*"tag_name": *"//;s/".*//'
+    ) || true
+    if [ -n "$version" ]; then
+        printf '%s\n' "$version"
+        return 0
+    fi
+    effective_url=$(
+        curl --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 \
+            --connect-timeout 15 -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest" 2>/dev/null
+    ) || true
+    case "$effective_url" in
+        */releases/tag/*)
+            printf '%s\n' "${effective_url##*/releases/tag/}"
+            ;;
+    esac
 }
 
 resolve_latest_version() {
