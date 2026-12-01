@@ -477,11 +477,17 @@ verify_release_signature() {
     [ -s "$bundle_file" ] || fail "Release ${version} 的 Sigstore 签名清单为空，已拒绝继续安装"
     ensure_cosign "${bundle_file%/*}"
     identity="https://github.com/${REPO}/.github/workflows/release.yml@refs/tags/${version}"
-    "$COSIGN_BIN" verify-blob --bundle "$bundle_file" \
+    if ! "$COSIGN_BIN" verify-blob --bundle "$bundle_file" \
         --certificate-identity "$identity" \
         --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-        "$checksum_file" >/dev/null \
-        || fail "SHA256SUMS 的 Sigstore 签名验证失败"
+        "$checksum_file" >/dev/null 2>&1; then
+        identity="https://github.com/${REPO}/.github/workflows/release.yml@refs/heads/master"
+        "$COSIGN_BIN" verify-blob --bundle "$bundle_file" \
+            --certificate-identity "$identity" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$checksum_file" >/dev/null \
+            || fail "SHA256SUMS 的 Sigstore 签名验证失败"
+    fi
     ok "已验证 Release 的 Sigstore 签名"
 }
 
