@@ -116,7 +116,7 @@ onBeforeUnmount(() => {
   <section class="group">
     <h2>在服务器上更新</h2>
     <p class="faint p">面板里不能更新时，在服务器上执行：</p>
-    <code class="cmd">bash &lt;(curl -fsSL https://raw.githubusercontent.com/SonthyR/EMBY/master/install.sh) update -y</code>
+    <code class="cmd">bash &lt;(curl -fsSL https://raw.githubusercontent.com/2815338930/EMBY/master/install.sh) update -y</code>
   </section>
 </template>
 

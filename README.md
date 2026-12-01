@@ -9,11 +9,11 @@
 把多台 Emby 源站与手里闲置的线路鸡 / NAT 小鸡整合成丝滑的观影网络：<br/>
 **源站账号永不外泄 · 电信/联通/移动智能分流 · 同源单 IP 防封 · 账号联动弹幕反代**
 
-[![Release](https://img.shields.io/github/v/release/SonthyR/EMBY?style=flat-square&color=f95725&label=Release)](https://github.com/SonthyR/EMBY/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/SonthyR/EMBY/ci.yml?branch=master&style=flat-square&label=CI)](https://github.com/SonthyR/EMBY/actions/workflows/ci.yml)
-[![Docker](https://img.shields.io/badge/GHCR-yundu-2496ed?style=flat-square&logo=docker&logoColor=white)](https://github.com/SonthyR/EMBY/pkgs/container/yundu)
+[![Release](https://img.shields.io/github/v/release/2815338930/EMBY?style=flat-square&color=f95725&label=Release)](https://github.com/2815338930/EMBY/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/2815338930/EMBY/ci.yml?branch=master&style=flat-square&label=CI)](https://github.com/2815338930/EMBY/actions/workflows/ci.yml)
+[![Docker](https://img.shields.io/badge/GHCR-yundu-2496ed?style=flat-square&logo=docker&logoColor=white)](https://github.com/2815338930/EMBY/pkgs/container/yundu)
 [![Go](https://img.shields.io/badge/Go-1.26+-00add8?style=flat-square&logo=go&logoColor=white)](go.mod)
-[![License](https://img.shields.io/github/license/SonthyR/EMBY?style=flat-square&color=16a34a)](LICENSE)
+[![License](https://img.shields.io/github/license/2815338930/EMBY?style=flat-square&color=16a34a)](LICENSE)
 
 [核心亮点](#核心亮点) · [界面预览](#界面预览) · [架构与分流](#架构与流量路径) · [快速部署](#快速部署) · [从机接入](#添加轻量从机vps--nat-小鸡) · [更新记录](CHANGELOG.md)
 
@@ -106,13 +106,26 @@ flowchart LR
 
 ### 方式一：Docker Compose（推荐）
 
+#### A. 从源码一键构建部署（推荐测试与二次开发）
+
+仓库根目录已内置 [`compose.yaml`](compose.yaml)，直接拉取仓库并构建启动：
+
+```bash
+git clone https://github.com/2815338930/EMBY.git
+cd EMBY
+docker compose up -d --build
+docker compose logs --tail 50 weizhou
+```
+
+#### B. 使用 GHCR 预构建镜像（需先发布 Release Tag）
+
 首次启动时容器会自动生成 5 个独立随机密钥并持久化保存在 `./data/.meridian-secrets`，无需手动拼接复杂环境变量：
 
 ```yaml
 services:
-  yundu:
-    image: ghcr.io/sonthyr/yundu:latest
-    container_name: yundu
+  weizhou:
+    image: ghcr.io/2815338930/yundu:latest
+    container_name: weizhou
     restart: unless-stopped
     ports:
       - "9090:9090"
@@ -126,17 +139,17 @@ services:
 
 ```bash
 docker compose up -d
-docker compose logs yundu
+docker compose logs weizhou
 ```
 
 打开 `http://<服务器IP>:9090`，使用日志中打印的 `SETUP_TOKEN` 创建管理员账号即可开始使用（生产环境建议在前端反代 HTTPS 或在面板内直接配置域名与 TLS 证书）。
 
-> **升级镜像**：执行 `docker compose pull && docker compose up -d` 即可平滑升级，数据库与配置自动迁移保留。
+> **升级镜像**：源码部署执行 `git pull && docker compose up -d --build`；镜像部署执行 `docker compose pull && docker compose up -d` 即可平滑升级，数据库与配置自动迁移保留。
 
 ### 方式二：Linux 一键安装脚本（裸机 systemd）
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/SonthyR/EMBY/master/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/2815338930/EMBY/master/install.sh)
 ```
 
 ---
@@ -146,7 +159,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/SonthyR/EMBY/master/install.
 在主控面板进入 **节点 → 添加从机**，填写**节点名称**与**对外端口**（NAT 机填外网映射端口，并按需指定监听端口），点击创建后直接复制面板生成的一键安装命令到目标服务器执行：
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/SonthyR/EMBY/master/install.sh) agent \
+bash <(curl -fsSL https://raw.githubusercontent.com/2815338930/EMBY/master/install.sh) agent \
   --master https://你的主机面板域名 \
   --id 1 \
   --token 节点密钥 \
@@ -156,7 +169,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/SonthyR/EMBY/master/install.
 彻底卸载从机（兼容 Debian / Ubuntu / CentOS 与 Alpine `ash`，不影响主机）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/SonthyR/EMBY/master/uninstall-agent.sh | sh
+curl -fsSL https://raw.githubusercontent.com/2815338930/EMBY/master/uninstall-agent.sh | sh
 ```
 
 ---
@@ -179,7 +192,7 @@ CGO_ENABLED=0 go build -trimpath -buildvcs=false -o yundu ./cmd/yundu
 
 ## 版本与开源致谢
 
-- 最新发布：`v1.8.5` · [完整更新记录](CHANGELOG.md) · [Releases](https://github.com/SonthyR/EMBY/releases/tag/v1.8.5)
+- 最新发布：`v1.8.5` · [完整更新记录](CHANGELOG.md) · [Releases](https://github.com/2815338930/EMBY/releases/tag/v1.8.5)
 - **开源协议**：[MIT License](LICENSE)
 - **致谢上游**：维昼基于 [snnabb/Meridian](https://github.com/snnabb/Meridian) `v1.14.2`（MIT）二次开发，完整保留原作者版权声明；上游原始说明见 [docs/MERIDIAN-README.md](docs/MERIDIAN-README.md)。
 - **定位说明**：本项目面向个人多线路 Emby 体验优化与亲友小范围分享，请遵守所在地区法律法规及上游媒体服务器的使用条款。

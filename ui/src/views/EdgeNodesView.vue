@@ -63,7 +63,7 @@ const installOpen = ref(false)
 const installNode = ref<EdgeNode | null>(null)
 const upgradingId = ref<number | null>(null)
 const upgradingAll = ref(false)
-const DEFAULT_UNINSTALL_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/SonthyR/EMBY/master/uninstall-agent.sh | sh'
+const DEFAULT_UNINSTALL_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/2815338930/EMBY/master/uninstall-agent.sh | sh'
 const uninstallCommand = computed(() => installNode.value?.uninstall_command || DEFAULT_UNINSTALL_COMMAND)
 
 const STATUS_LABEL: Record<EdgeNodeStatus, string> = {
