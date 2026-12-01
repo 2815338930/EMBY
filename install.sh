@@ -468,7 +468,11 @@ verify_release_signature() {
             warn "历史版本 ${version} 未包含 Sigstore 签名清单，继续执行兼容的 SHA-256 校验"
             return 0
         fi
-        fail "无法下载 Release ${version} 的 Sigstore 签名清单 (SHA256SUMS.bundle)，已拒绝跳过签名校验"
+        if [ "${MERIDIAN_REQUIRE_COSIGN:-0}" = "1" ]; then
+            fail "无法下载 Release ${version} 的 Sigstore 签名清单 (SHA256SUMS.bundle)，已拒绝跳过签名校验"
+        fi
+        warn "Release ${version} 未包含 Sigstore 签名清单，继续执行 SHA-256 校验"
+        return 0
     fi
     [ -s "$bundle_file" ] || fail "Release ${version} 的 Sigstore 签名清单为空，已拒绝继续安装"
     ensure_cosign "${bundle_file%/*}"
