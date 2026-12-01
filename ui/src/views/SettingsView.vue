@@ -47,7 +47,13 @@ const rpLoading = ref(false)
 async function runReverseProxyCheck() {
   rpLoading.value = true
   try {
-    rpCheck.value = await api.get<ReverseProxyCheckResult>('/api/panel/reverse-proxy-check')
+    const res = await fetch('/api/panel/reverse-proxy-check', {
+      credentials: 'same-origin',
+      headers: { Range: 'bytes=0-0' },
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
+    rpCheck.value = data
   } catch (error) {
     toast.error(errorMessage(error, '反代自检失败'))
   } finally {

@@ -201,10 +201,15 @@ type telegramUpdate struct {
 	Message  *telegramMessage  `json:"message"`
 	Callback *telegramCallback `json:"callback_query"`
 }
+type telegramWebAppInfo struct {
+	URL string `json:"url"`
+}
+
 type telegramButton struct {
-	Text string `json:"text"`
-	Data string `json:"callback_data,omitempty"`
-	URL  string `json:"url,omitempty"`
+	Text   string              `json:"text"`
+	Data   string              `json:"callback_data,omitempty"`
+	URL    string              `json:"url,omitempty"`
+	WebApp *telegramWebAppInfo `json:"web_app,omitempty"`
 }
 type telegramKeyboard [][]telegramButton
 

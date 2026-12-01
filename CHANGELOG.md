@@ -1,5 +1,11 @@
 # 更新记录
 
+## v1.8.7
+
+- 新增 **Telegram Mini App（`/tg-miniapp`）**：支持 Telegram `initData` HMAC-SHA256 严格验签与管理员身份校验，Bot `/start` 菜单新增「📱 Mini App」入口，支持实时查看运行概览、活跃观影、三网延迟与一键启停站点。
+- 优化三网调度与站点 UI：「延迟优先」模式下自动按探测延迟排序并展示色彩分级延迟数值（绿/橙/红）；站点卡片展示「纯净回源」「禁转码」「出口代理」状态标签；修复反代自检 `Range` 探测请求头。
+- 优化 `install.sh` 对 NAT 机器的兼容性：增加实时进度条、卡死超时检测、`api.github.com` 限流自动跳转兜底、兼容 `workflow_dispatch` Cosign 签名与国内镜像加速。
+
 ## v1.8.6
 
 - 品牌更名为「维昼」，补充 Docker Compose 一键源码构建部署配置（`compose.yaml`）。

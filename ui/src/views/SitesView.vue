@@ -325,6 +325,12 @@ const menuItems = [
 
           <UiProgress v-if="site.traffic_quota" :value="Number(site.traffic_used) || 0" :max="Number(site.traffic_quota)" />
 
+          <div v-if="site.clean_origin || site.block_transcode || site.outbound_proxy_url" class="site-badges">
+            <span v-if="site.clean_origin" class="site-badge">纯净回源</span>
+            <span v-if="site.block_transcode" class="site-badge">禁转码</span>
+            <span v-if="site.outbound_proxy_url" class="site-badge">出口代理</span>
+          </div>
+
           <div class="card-foot">
             <span class="faint hint-text">点击查看详情与源站账号</span>
             <div class="act" @click.stop>
@@ -536,6 +542,9 @@ const menuItems = [
 .m-val.warn { color: var(--warn); }
 .m-val.bad { color: var(--bad); }
 .m-val.faint { color: var(--text-3); font-weight: 500; }
+
+.site-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.site-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; }
 
 .card-foot {
   display: flex;

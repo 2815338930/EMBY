@@ -23,7 +23,12 @@ func (b *telegramBot) home(ctx context.Context, id int64) error {
 		{telegramButtonFor("📥 导入数据", "import")},
 	}
 	if b.settings.PublicURL != "" {
-		keys = append(keys, []telegramButton{{Text: "打开面板", URL: b.settings.PublicURL}})
+		row := []telegramButton{{Text: "打开面板", URL: b.settings.PublicURL}}
+		if strings.HasPrefix(strings.ToLower(b.settings.PublicURL), "https://") {
+			miniAppURL := strings.TrimRight(b.settings.PublicURL, "/") + "/tg-miniapp"
+			row = append([]telegramButton{{Text: "📱 Mini App", WebApp: &telegramWebAppInfo{URL: miniAppURL}}}, row...)
+		}
+		keys = append(keys, row)
 	}
 	return b.send(ctx, id, "👋 维昼管理\n\n今天想处理点什么？选一个入口，我带你继续。\n随时发送 /cancel 可以取消当前操作。", keys)
 }

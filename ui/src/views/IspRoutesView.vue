@@ -603,7 +603,11 @@ async function deleteIPDB(version: 'v4' | 'v6') {
                     <span v-if="node.active" class="badge-active">当前生效</span>
                     <span class="status-dot" :class="nodeStatusClass(node)">{{ nodeStatusText(node) }}</span>
                   </div>
-                  <div v-if="node.probe_latency_ms && node.probe_latency_ms > 0" class="node-speed num">
+                  <div
+                    v-if="node.probe_latency_ms && node.probe_latency_ms > 0"
+                    class="node-speed num"
+                    :class="node.probe_latency_ms < 80 ? 'good' : node.probe_latency_ms < 180 ? 'warn' : 'bad'"
+                  >
                     探测延迟 {{ node.probe_latency_ms }}ms
                   </div>
                   <div v-if="node.speed_metric && node.speed_metric.avg_return_bps > 0" class="node-speed num">
@@ -893,6 +897,8 @@ async function deleteIPDB(version: 'v4' | 'v6') {
 .node-info { flex: 1; min-width: 0; }
 .node-name { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13.5px; font-weight: 600; }
 .node-speed { margin-top: 3px; font-size: 11.5px; color: var(--good); font-weight: 600; }
+.node-speed.warn { color: var(--warn); }
+.node-speed.bad { color: var(--bad); }
 .node-url { margin-top: 2px; font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .strategy-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
