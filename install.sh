@@ -405,8 +405,40 @@ valid_certbot_email() {
 }
 
 download() {
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
-        --retry 3 --retry-delay 2 --connect-timeout 15 -fsSL "$1" -o "$2"
+    local url="$1" dest="$2" progress_flag="-sS" mirror_url=""
+    if [ -t 2 ]; then
+        progress_flag="-#"
+    fi
+    if [ -n "${MERIDIAN_GH_MIRROR:-}" ]; then
+        case "$url" in
+            https://github.com/*|https://raw.githubusercontent.com/*)
+                mirror_url="${MERIDIAN_GH_MIRROR%/}/${url}"
+                if curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+                    --retry 2 --retry-delay 2 --connect-timeout 15 --speed-limit 1024 --speed-time 20 \
+                    -fL "$progress_flag" "$mirror_url" -o "$dest"; then
+                    return 0
+                fi
+                ;;
+        esac
+    fi
+    if curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+        --retry 2 --retry-delay 2 --connect-timeout 15 --speed-limit 1024 --speed-time 25 \
+        -fL "$progress_flag" "$url" -o "$dest"; then
+        return 0
+    fi
+    case "$url" in
+        https://github.com/*|https://raw.githubusercontent.com/*)
+            for mirror in "https://ghfast.top" "https://gh-proxy.com"; do
+                warn "GitHub 直连下载失败或超时，尝试镜像加速 (${mirror})..."
+                if curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+                    --retry 1 --connect-timeout 12 --speed-limit 1024 --speed-time 20 \
+                    -fL "$progress_flag" "${mirror}/${url}" -o "$dest"; then
+                    return 0
+                fi
+            done
+            ;;
+    esac
+    return 1
 }
 
 cosign_sha256_for_platform() {
