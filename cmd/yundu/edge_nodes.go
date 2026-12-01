@@ -2742,6 +2742,7 @@ type ispRouteNodeView struct {
 	MaxBalanceStreams int                  `json:"max_balance_streams"`
 	ActiveSessions    int                  `json:"active_sessions"`
 	PublicURL         string               `json:"public_url,omitempty"`
+	ProbeLatencyMs    int                  `json:"probe_latency_ms,omitempty"`
 	SpeedMetric       *edgeNodeSpeedMetric `json:"speed_metric,omitempty"`
 }
 
@@ -2893,6 +2894,10 @@ func (a *App) buildISPRouteGroups() []ispRouteGroupView {
 			schedDormant := rule.isScheduledDormantAt(now)
 			schedResume := rule.scheduleResumeAt(now)
 			if rule.NodeID == 0 {
+				lat := ispProbeLatencyForGroup(a.pm.edges.master.ispHealth, group)
+				if lat == math.MaxInt {
+					lat = 0
+				}
 				nodes = append(nodes, ispRouteNodeView{
 					NodeID:            0,
 					Name:              masterName,
@@ -2908,6 +2913,7 @@ func (a *App) buildISPRouteGroups() []ispRouteGroupView {
 					ScheduleResumeAt:  schedResume,
 					MaxBalanceStreams: masterCap,
 					ActiveSessions:    watchingCounts[0],
+					ProbeLatencyMs:    lat,
 					SpeedMetric:       metricPtrFor(0),
 				})
 				continue
@@ -2915,6 +2921,10 @@ func (a *App) buildISPRouteGroups() []ispRouteGroupView {
 			node := a.pm.edges.nodes[rule.NodeID]
 			if node == nil {
 				continue
+			}
+			lat := ispProbeLatencyForGroup(node.ispHealth, group)
+			if lat == math.MaxInt {
+				lat = 0
 			}
 			nodes = append(nodes, ispRouteNodeView{
 				NodeID:            node.id,
@@ -2932,7 +2942,29 @@ func (a *App) buildISPRouteGroups() []ispRouteGroupView {
 				MaxBalanceStreams: normalizeMaxBalanceStreams(node.maxBalanceStreams),
 				ActiveSessions:    watchingCounts[node.id],
 				PublicURL:         node.publicURL(),
+				ProbeLatencyMs:    lat,
 				SpeedMetric:       metricPtrFor(node.id),
+			})
+		}
+		if strategy == ispStrategyLatency {
+			sort.SliceStable(nodes, func(i, j int) bool {
+				aNode, bNode := nodes[i], nodes[j]
+				if aNode.Active != bNode.Active {
+					return aNode.Active
+				}
+				aAvail := aNode.Enabled && aNode.Online && !aNode.ScheduleDormant && !aNode.CircuitTripped
+				bAvail := bNode.Enabled && bNode.Online && !bNode.ScheduleDormant && !bNode.CircuitTripped
+				if aAvail != bAvail {
+					return aAvail
+				}
+				aLat, bLat := aNode.ProbeLatencyMs, bNode.ProbeLatencyMs
+				if aLat <= 0 {
+					aLat = math.MaxInt
+				}
+				if bLat <= 0 {
+					bLat = math.MaxInt
+				}
+				return aLat < bLat
 			})
 		}
 		result = append(result, ispRouteGroupView{

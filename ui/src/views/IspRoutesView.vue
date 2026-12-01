@@ -603,6 +603,9 @@ async function deleteIPDB(version: 'v4' | 'v6') {
                     <span v-if="node.active" class="badge-active">当前生效</span>
                     <span class="status-dot" :class="nodeStatusClass(node)">{{ nodeStatusText(node) }}</span>
                   </div>
+                  <div v-if="node.probe_latency_ms && node.probe_latency_ms > 0" class="node-speed num">
+                    探测延迟 {{ node.probe_latency_ms }}ms
+                  </div>
                   <div v-if="node.speed_metric && node.speed_metric.avg_return_bps > 0" class="node-speed num">
                     回程 {{ node.speed_metric.avg_return_mbps.toFixed(1) }}Mbps
                     <span v-if="node.speed_metric.avg_outbound_mbps > 0"> · 去程 {{ node.speed_metric.avg_outbound_mbps.toFixed(1) }}Mbps</span>

@@ -391,6 +391,7 @@ export interface ISPRouteNode {
   max_balance_streams: number
   active_sessions: number
   public_url?: string
+  probe_latency_ms?: number
   speed_metric?: EdgeNodeSpeedMetric
 }
 
