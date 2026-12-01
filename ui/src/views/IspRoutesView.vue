@@ -989,4 +989,13 @@ async function deleteIPDB(version: 'v4' | 'v6') {
 @media (max-width: 960px) {
   .grid { grid-template-columns: 1fr; }
 }
+@media (max-width: 640px) {
+  .group-card, .card-panel { padding: 14px; }
+  .group-head { flex-wrap: wrap; }
+  .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .seg button { white-space: nowrap; }
+  .node-row { flex-wrap: wrap; }
+  .node-ctrl { width: 100%; justify-content: flex-end; padding-top: 4px; }
+  .db-meta { min-width: 0; }
+}
 </style>

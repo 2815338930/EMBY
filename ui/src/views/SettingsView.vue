@@ -422,6 +422,9 @@ h2 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.015em; }
   .body { padding: 18px; }
   .checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid { grid-template-columns: minmax(0, 1fr); }
-  .savebar { bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .savebar { bottom: calc(88px + env(safe-area-inset-bottom)); max-width: calc(100vw - 24px); white-space: nowrap; }
+}
+@media (max-width: 460px) {
+  .checks { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

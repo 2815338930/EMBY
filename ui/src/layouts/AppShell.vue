@@ -246,7 +246,7 @@ function go(path: string) {
   .content { padding: 24px 18px 64px; }
 }
 @media (max-width: 820px) {
-  .topbar-inner { height: 54px; padding: env(safe-area-inset-top) 14px 0; }
+  .topbar-inner { min-height: calc(54px + env(safe-area-inset-top)); height: auto; padding: env(safe-area-inset-top) 14px 0; }
   .nav-capsule, .top-actions { display: none; }
   .mobile-actions { display: flex; align-items: center; gap: 6px; }
   .content { padding: 18px 14px calc(92px + env(safe-area-inset-bottom)); }

@@ -578,6 +578,8 @@ const menuItems = [
   .search { width: 100%; }
   .search kbd { display: none; }
   .card-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .card-foot { flex-wrap: wrap; }
+  .act { flex-wrap: wrap; }
   .hint-text { display: none; }
 }
 </style>
