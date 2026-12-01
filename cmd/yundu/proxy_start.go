@@ -239,8 +239,12 @@ func (pm *ProxyManager) StartSite(site Site) error {
 					}
 				}
 			}
-			if _, isPersonalRoute := shareRouteUserFromContext(proxyReq.In.Context()); isPersonalRoute && proxyReq.In.URL != nil {
-				if isEmbySystemInfoPath(proxyReq.In.URL.Path) || isEmbyUserIdentityPath(proxyReq.In.URL.Path) || isEmbyUserViewsPath(proxyReq.In.URL.Path) {
+			if proxyReq.In.URL != nil {
+				if _, isPersonalRoute := shareRouteUserFromContext(proxyReq.In.Context()); isPersonalRoute {
+					if isEmbySystemInfoPath(proxyReq.In.URL.Path) || isEmbyUserIdentityPath(proxyReq.In.URL.Path) || isEmbyUserViewsPath(proxyReq.In.URL.Path) {
+						proxyReq.Out.Header.Set("Accept-Encoding", "identity")
+					}
+				} else if isEmbyUserViewsPath(proxyReq.In.URL.Path) && edgeRequestContextFrom(proxyReq.In.Context()).shareUser != nil {
 					proxyReq.Out.Header.Set("Accept-Encoding", "identity")
 				}
 			}
@@ -253,9 +257,10 @@ func (pm *ProxyManager) StartSite(site Site) error {
 				return nil
 			}
 			if resp.Request != nil && pm.shares != nil {
+				edgeCtx := edgeRequestContextFrom(resp.Request.Context())
+				var virtualServerID string
 				if routeUserID, isPersonalRoute := shareRouteUserFromContext(resp.Request.Context()); isPersonalRoute {
-					virtualServerID := pm.shares.personalVirtualServerID(routeUserID)
-					edgeCtx := edgeRequestContextFrom(resp.Request.Context())
+					virtualServerID = pm.shares.personalVirtualServerID(routeUserID)
 					clientUID, upstreamUID := pm.shares.sessionUIDPair(edgeCtx.shareTokenHash)
 					if err := rewritePersonalShareMetadataResponse(resp, target.Path, virtualServerID, clientUID, upstreamUID); err != nil {
 						return err
@@ -264,6 +269,11 @@ func (pm *ProxyManager) StartSite(site Site) error {
 						sanitizePostSiteSwitchStaleIDError(resp, target.Path)
 					}
 					if err := pm.shares.injectInPlayerSwitchViewResponse(resp, target.Path, routeUserID, site.ID, virtualServerID); err != nil {
+						return err
+					}
+				}
+				if edgeCtx.shareUser != nil {
+					if err := pm.shares.injectInPlayerProfileViewResponse(resp, target.Path, edgeCtx.shareUser, edgeCtx.shareTokenHash, site, edgeCtx.clientIP, virtualServerID); err != nil {
 						return err
 					}
 				}
@@ -441,11 +451,15 @@ func (pm *ProxyManager) StartSite(site Site) error {
 				finishEdgeFullRequest()
 			}()
 			trafficMeter.setShareUser(shareUser)
+			var profileVirtualServerID string
 			if routeUserID, isPersonalRoute := shareRouteUserFromContext(r.Context()); isPersonalRoute {
-				virtualServerID := pm.shares.personalVirtualServerID(routeUserID)
-				if pm.shares.handleInPlayerSiteSwitchRequest(w, r, routeUserID, shareUser, shareSessionHash, virtualServerID) {
+				profileVirtualServerID = pm.shares.personalVirtualServerID(routeUserID)
+				if pm.shares.handleInPlayerSiteSwitchRequest(w, r, routeUserID, shareUser, shareSessionHash, profileVirtualServerID) {
 					return
 				}
+			}
+			if pm.shares.handleInPlayerProfileCardRequest(w, r, site, shareUser, shareSessionHash, requestLogEntry.ClientIP, profileVirtualServerID) {
+				return
 			}
 		}
 

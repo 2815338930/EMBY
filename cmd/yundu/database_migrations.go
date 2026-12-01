@@ -280,6 +280,8 @@ func (d *DB) migrateOnce() error {
 		log_display_status INTEGER NOT NULL DEFAULT 1, log_display_timeline INTEGER NOT NULL DEFAULT 1,
 			log_search_mode TEXT NOT NULL DEFAULT 'like',
 			in_player_site_switch_enabled INTEGER NOT NULL DEFAULT 1,
+			in_player_profile_enabled INTEGER NOT NULL DEFAULT 1,
+			in_player_profile_notice TEXT NOT NULL DEFAULT '',
 			session_epoch INTEGER NOT NULL DEFAULT 1,
 			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
@@ -406,6 +408,8 @@ func (d *DB) migrateOnce() error {
 		{"log_display_upstream_ua", "ALTER TABLE system_settings ADD COLUMN log_display_upstream_ua INTEGER NOT NULL DEFAULT 1"},
 		{"log_display_backend_address", "ALTER TABLE system_settings ADD COLUMN log_display_backend_address INTEGER NOT NULL DEFAULT 1"},
 		{"in_player_site_switch_enabled", "ALTER TABLE system_settings ADD COLUMN in_player_site_switch_enabled INTEGER NOT NULL DEFAULT 1"},
+		{"in_player_profile_enabled", "ALTER TABLE system_settings ADD COLUMN in_player_profile_enabled INTEGER NOT NULL DEFAULT 1"},
+		{"in_player_profile_notice", "ALTER TABLE system_settings ADD COLUMN in_player_profile_notice TEXT NOT NULL DEFAULT ''"},
 		{"session_epoch", "ALTER TABLE system_settings ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 1"},
 	} {
 		var exists int

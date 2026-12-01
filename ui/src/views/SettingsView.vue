@@ -190,10 +190,29 @@ async function doRestore() {
             </div>
           </section>
           <section class="group">
+            <h2>播放器首页个人信息卡片</h2>
+            <UiSwitch
+              v-model="settings.in_player_profile_enabled"
+              label="在「我的媒体」第 1 位显示「我的」个人信息卡片"
+              description="对所有云渡分享账号生效；首页展示到期或流量智能摘要，点进可查看账号有效期、流量与限速、设备与播放路数、当前出口线路及自助管理页提示。"
+            />
+            <UiField label="站长公告（选填）" for="st-profile-notice" help="展示在个人信息卡片第 5 张卡内，最多 500 字；留空则保留为「自助管理页」提示卡。">
+              <textarea
+                id="st-profile-notice"
+                v-model="settings.in_player_profile_notice"
+                class="input textarea"
+                rows="3"
+                maxlength="500"
+                :disabled="!settings.in_player_profile_enabled"
+                placeholder="例如：维护通知、续期联系方式或观看说明；留空仅显示 /me 自助页提示"
+              />
+            </UiField>
+          </section>
+          <section class="group">
             <h2>播放器内快捷切服</h2>
             <UiSwitch
               v-model="settings.in_player_site_switch_enabled"
-              label="在「我的媒体」首位显示「切服」卡片"
+              label="在「我的媒体」显示「切服」卡片"
               description="仅对拥有专属入口且绑定 2 个及以上站点的分享账号生效；点进目标服务器卡片并点亮爱心收藏 ❤️ 即可无感切服，单服账号不显示。"
             />
           </section>
@@ -311,6 +330,7 @@ h2 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.015em; }
 .checks label { display: flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; }
 .actions { display: flex; justify-content: flex-end; }
 .input.file { height: auto; padding: 8px 10px; }
+.input.textarea { height: auto; min-height: 82px; padding: 10px 12px; resize: vertical; line-height: 1.5; font-family: inherit; }
 .row-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--border); }
 .row-link span { display: flex; flex-direction: column; }
 .row-link strong { font-weight: 600; }

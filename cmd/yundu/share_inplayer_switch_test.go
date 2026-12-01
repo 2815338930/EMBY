@@ -264,12 +264,16 @@ func TestInPlayerFavoriteSiteSwitchAndEdgeFullJPCO(t *testing.T) {
 		t.Fatalf("expected JPCO edge egress hits for login + /Views, got %d", jpcoEgressHits.Load())
 	}
 	viewItems, _ := viewsObj["Items"].([]any)
-	if len(viewItems) != 2 {
-		t.Fatalf("expected 2 views (switch card + RFC 电影), got %s", raw)
+	if len(viewItems) != 3 {
+		t.Fatalf("expected 3 views (profile card + switch card + RFC 电影), got %s", raw)
 	}
 	firstView := viewItems[0].(map[string]any)
-	if firstView["Id"] != shareSwitchLibraryID || firstView["Name"] != "切服 · RFC-UHD" {
-		t.Fatalf("first view = %+v, want Id=%s Name='切服 · RFC-UHD'", firstView, shareSwitchLibraryID)
+	if firstView["Id"] != shareProfileLibraryID {
+		t.Fatalf("first view = %+v, want profile library Id=%s", firstView, shareProfileLibraryID)
+	}
+	secondView := viewItems[1].(map[string]any)
+	if secondView["Id"] != shareSwitchLibraryID || secondView["Name"] != "切服 · RFC-UHD" {
+		t.Fatalf("second view = %+v, want Id=%s Name='切服 · RFC-UHD'", secondView, shareSwitchLibraryID)
 	}
 
 	// 5. After switching to RFC-UHD, ONLY RFC-UHD has a red heart AND all card IDs rotated
@@ -325,8 +329,8 @@ func TestInPlayerFavoriteSiteSwitchAndEdgeFullJPCO(t *testing.T) {
 		t.Fatalf("GET /Views with toggle off = %d %s", code, raw)
 	}
 	viewItems, _ = viewsObj["Items"].([]any)
-	if len(viewItems) != 1 {
-		t.Fatalf("expected only 1 real view when toggle disabled, got %s", raw)
+	if len(viewItems) != 2 || strings.Contains(raw, shareSwitchLibraryID) {
+		t.Fatalf("expected profile card + 1 real view (no switch card) when switch toggle disabled, got %s", raw)
 	}
 	if directMasterHits.Load() != 0 {
 		t.Fatalf("RFC-UHD received %d direct Master requests (IP leak!)", directMasterHits.Load())
@@ -536,16 +540,20 @@ func TestSiteIconAutoFetchCustomUploadAndOuterCardSwitching(t *testing.T) {
 		}
 		var out struct {
 			Items []struct {
+				ID        string            `json:"Id"`
 				Name      string            `json:"Name"`
 				ImageTags map[string]string `json:"ImageTags"`
 			} `json:"Items"`
 		}
 		_ = json.NewDecoder(res.Body).Decode(&out)
 		_ = res.Body.Close()
-		if len(out.Items) == 0 {
-			t.Fatal("empty /Views")
+		for _, item := range out.Items {
+			if item.ID == shareSwitchLibraryID {
+				return item.Name, item.ImageTags["Primary"]
+			}
 		}
-		return out.Items[0].Name, out.Items[0].ImageTags["Primary"]
+		t.Fatalf("switch library %s not found in /Views: %+v", shareSwitchLibraryID, out.Items)
+		return "", ""
 	}
 	fetchOuterCard := func() []byte {
 		res, err := http.Get(panel.URL + "/iconuser/emby/Items/" + shareSwitchLibraryID + "/Images/Primary")
