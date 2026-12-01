@@ -444,13 +444,13 @@ func (rt *edgeNodeRuntime) collectAlerts(now time.Time) []string {
 			if online {
 				if node.alertKnownOffline {
 					node.alertKnownOffline = false
-					messages = append(messages, fmt.Sprintf("✅ 云渡从机恢复上线\n节点：%s\n版本：%s\n地址：%s",
+					messages = append(messages, fmt.Sprintf("✅ 维昼从机恢复上线\n节点：%s\n版本：%s\n地址：%s",
 						node.name, nonEmptyOrDash(node.agentVersion), nonEmptyOrDash(node.publicURL())))
 				}
 				node.alertSeenOnline = true
 			} else if node.alertSeenOnline && !node.alertKnownOffline {
 				node.alertKnownOffline = true
-				messages = append(messages, fmt.Sprintf("⚠️ 云渡从机已离线\n节点：%s\n地址：%s\n状态：已自动降级到下一顺位节点",
+				messages = append(messages, fmt.Sprintf("⚠️ 维昼从机已离线\n节点：%s\n地址：%s\n状态：已自动降级到下一顺位节点",
 					node.name, nonEmptyOrDash(node.publicURL())))
 			}
 		}
@@ -464,11 +464,11 @@ func (rt *edgeNodeRuntime) collectAlerts(now time.Time) []string {
 			if used >= node.quota && node.alertQuota100Period != period {
 				node.alertQuota100Period = period
 				node.alertQuota80Period = period
-				messages = append(messages, fmt.Sprintf("🚨 云渡从机流量已耗尽（100%%）\n节点：%s\n已用：%s / %s\n状态：已自动暂停分流并降级",
+				messages = append(messages, fmt.Sprintf("🚨 维昼从机流量已耗尽（100%%）\n节点：%s\n已用：%s / %s\n状态：已自动暂停分流并降级",
 					node.name, formatBytesForAlert(used), formatBytesForAlert(node.quota)))
 			} else if pct >= 80 && node.alertQuota80Period != period {
 				node.alertQuota80Period = period
-				messages = append(messages, fmt.Sprintf("📊 云渡从机流量预警（%.0f%%）\n节点：%s\n已用：%s / %s",
+				messages = append(messages, fmt.Sprintf("📊 维昼从机流量预警（%.0f%%）\n节点：%s\n已用：%s / %s",
 					pct, node.name, formatBytesForAlert(used), formatBytesForAlert(node.quota)))
 			}
 		}
@@ -484,11 +484,11 @@ func (rt *edgeNodeRuntime) collectAlerts(now time.Time) []string {
 		if used >= rt.master.quota && rt.master.alertQuota100Period != period {
 			rt.master.alertQuota100Period = period
 			rt.master.alertQuota80Period = period
-			messages = append(messages, fmt.Sprintf("🚨 云渡主机流量已耗尽（100%%）\n节点：%s\n已用：%s / %s\n状态：控制面保持正常，视频将优先分流至在线从机",
+			messages = append(messages, fmt.Sprintf("🚨 维昼主机流量已耗尽（100%%）\n节点：%s\n已用：%s / %s\n状态：控制面保持正常，视频将优先分流至在线从机",
 				masterName, formatBytesForAlert(used), formatBytesForAlert(rt.master.quota)))
 		} else if pct >= 80 && rt.master.alertQuota80Period != period {
 			rt.master.alertQuota80Period = period
-			messages = append(messages, fmt.Sprintf("📊 云渡主机流量预警（%.0f%%）\n节点：%s\n已用：%s / %s",
+			messages = append(messages, fmt.Sprintf("📊 维昼主机流量预警（%.0f%%）\n节点：%s\n已用：%s / %s",
 				pct, masterName, formatBytesForAlert(used), formatBytesForAlert(rt.master.quota)))
 		}
 	}

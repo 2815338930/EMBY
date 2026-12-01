@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,8 +33,24 @@ const (
 	edgeAgentInstanceHeader    = "X-Yundu-Agent-Instance"
 	edgeAgentProbeClaimHeader  = "X-Yundu-Agent-Probe-Claim"
 	edgeAgentMaxRedirects      = 10
-	edgeAgentCopyBufSize       = 128 << 10
+	edgeAgentCopyBufSize       = 32 << 10
 )
+
+var edgeAgentCopyBufPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, edgeAgentCopyBufSize)
+		return &buf
+	},
+}
+
+func configureEdgeAgentLowMemoryRuntime() {
+	if strings.TrimSpace(os.Getenv("GOGC")) == "" {
+		debug.SetGCPercent(40)
+	}
+	if strings.TrimSpace(os.Getenv("GOMEMLIMIT")) == "" {
+		debug.SetMemoryLimit(64 << 20)
+	}
+}
 
 type edgeAgentConfig struct {
 	MasterURL      string
@@ -128,6 +145,7 @@ func runEdgeAgentCommand(args []string) error {
 		return errors.New("port must be between 1 and 65535")
 	}
 
+	configureEdgeAgentLowMemoryRuntime()
 	agent := newEdgeAgent(cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -223,8 +241,8 @@ func (l *autoTLSListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	br := bufio.NewReaderSize(conn, 64)
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	br := bufio.NewReaderSize(conn, 16)
+	_ = conn.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
 	first, err := br.Peek(1)
 	_ = conn.SetReadDeadline(time.Time{})
 	wrapped := &peekedConn{Conn: conn, reader: br}
@@ -363,10 +381,11 @@ func newEdgeAgent(cfg edgeAgentConfig) *edgeAgent {
 	upstreamTransport.TLSNextProto = make(map[string]func(authority string, c *tls.Conn) http.RoundTripper)
 	upstreamTransport.DisableCompression = true
 	upstreamTransport.ResponseHeaderTimeout = 30 * time.Second
-	upstreamTransport.MaxIdleConnsPerHost = 64
-	upstreamTransport.IdleConnTimeout = 90 * time.Second
-	upstreamTransport.ReadBufferSize = 128 << 10
-	upstreamTransport.WriteBufferSize = 128 << 10
+	upstreamTransport.MaxIdleConns = 32
+	upstreamTransport.MaxIdleConnsPerHost = 16
+	upstreamTransport.IdleConnTimeout = 45 * time.Second
+	upstreamTransport.ReadBufferSize = 32 << 10
+	upstreamTransport.WriteBufferSize = 32 << 10
 
 	egressTransport := upstreamTransport.Clone()
 	egressTransport.ForceAttemptHTTP2 = false
@@ -1014,9 +1033,9 @@ func (a *edgeAgent) handleSpeedtestDirectRequest(w http.ResponseWriter, r *http.
 	serveSpeedtestByteStream(w, r, ticket.MaxBytes)
 }
 
-const edgeSpeedtestDirectErrorHTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>直连测速</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1115;color:#e5e7eb;font:14px/1.6 system-ui,-apple-system,sans-serif}.card{max-width:360px;padding:20px 24px;border:1px solid #262b36;border-radius:12px;background:#171a21;text-align:center}p{margin:8px 0 0;color:#9ca3af}</style></head><body><div class="card"><strong>测速链接已失效</strong><p>请返回云渡面板重新发起本机直测。</p></div></body></html>`
+const edgeSpeedtestDirectErrorHTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>直连测速</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1115;color:#e5e7eb;font:14px/1.6 system-ui,-apple-system,sans-serif}.card{max-width:360px;padding:20px 24px;border:1px solid #262b36;border-radius:12px;background:#171a21;text-align:center}p{margin:8px 0 0;color:#9ca3af}</style></head><body><div class="card"><strong>测速链接已失效</strong><p>请返回维昼面板重新发起本机直测。</p></div></body></html>`
 
-const edgeSpeedtestDirectUITemplate = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>云渡 · HTTP 从机直连测速</title>
+const edgeSpeedtestDirectUITemplate = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>维昼 · HTTP 从机直连测速</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:#0f1115;color:#e5e7eb;font:14px/1.5 system-ui,-apple-system,sans-serif}
@@ -1407,7 +1426,10 @@ func (a *edgeAgent) handler() http.Handler {
 		}
 
 		limiter := a.limiterForTicket(ticket)
-		buf := make([]byte, edgeAgentCopyBufSize)
+		bufPtr := edgeAgentCopyBufPool.Get().(*[]byte)
+		defer edgeAgentCopyBufPool.Put(bufPtr)
+		buf := *bufPtr
+		flusher, canFlush := w.(http.Flusher)
 		var unreported int64
 		first := true
 		for {
@@ -1419,6 +1441,9 @@ func (a *edgeAgent) handler() http.Handler {
 					}
 				}
 				written, writeErr := w.Write(buf[:n])
+				if written > 0 && canFlush {
+					flusher.Flush()
+				}
 				unreported += int64(written)
 				if unreported >= 1<<20 {
 					reqs := int64(0)
@@ -1743,6 +1768,7 @@ func copyAgentResponseHeaders(dst, src http.Header) {
 		}
 	}
 	dst.Set("Cache-Control", "private, no-store")
+	dst.Set("X-Accel-Buffering", "no")
 	dst.Set("Access-Control-Allow-Origin", "*")
 	dst.Set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
 }
@@ -1892,8 +1918,28 @@ func writeEdgeEgressResponse(w http.ResponseWriter, r *http.Request, resp *http.
 	if r.Method == http.MethodHead {
 		return
 	}
-	buf := make([]byte, edgeAgentCopyBufSize)
-	_, _ = io.CopyBuffer(w, resp.Body, buf)
+	bufPtr := edgeAgentCopyBufPool.Get().(*[]byte)
+	defer edgeAgentCopyBufPool.Put(bufPtr)
+	if flusher, ok := w.(http.Flusher); ok {
+		buf := *bufPtr
+		for {
+			nr, er := resp.Body.Read(buf)
+			if nr > 0 {
+				nw, ew := w.Write(buf[:nr])
+				if nw > 0 {
+					flusher.Flush()
+				}
+				if ew != nil || nr != nw {
+					break
+				}
+			}
+			if er != nil {
+				break
+			}
+		}
+		return
+	}
+	_, _ = io.CopyBuffer(w, resp.Body, *bufPtr)
 }
 
 func (a *edgeAgent) handleEgressWebSocket(w http.ResponseWriter, r *http.Request, target *url.URL, overrideHost string) {

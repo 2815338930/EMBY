@@ -257,7 +257,7 @@ async function changePassword() {
       <div class="bar-inner">
         <div class="brand">
           <span class="brand-mark"><img :src="logo" alt="" /></span>
-          <span>云渡</span>
+          <span>维昼</span>
         </div>
         <div class="right">
           <span class="who">{{ session.username }}</span>

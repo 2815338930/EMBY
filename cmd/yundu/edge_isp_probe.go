@@ -755,20 +755,20 @@ func (rt *edgeNodeRuntime) applyISPProbeReportLocked(
 	var alerts []string
 	if len(newlyTripped) > 0 {
 		if isMaster {
-			alerts = append(alerts, fmt.Sprintf("⚠️ 云渡主机三网连通异常\n节点：%s\n异常线路：%s（北上广全部探测目标不可达）\n说明：主机仍保留最后兜底能力，请检查主机线路状态",
+			alerts = append(alerts, fmt.Sprintf("⚠️ 维昼主机三网连通异常\n节点：%s\n异常线路：%s（北上广全部探测目标不可达）\n说明：主机仍保留最后兜底能力，请检查主机线路状态",
 				nodeName, strings.Join(newlyTripped, "、")))
 		} else {
 			recMin := max(1, rt.ispProbe.RecoveryIntervalSec/60)
-			alerts = append(alerts, fmt.Sprintf("🚨 云渡从机疑似被阻断（已自动熔断切流）\n节点：%s\n熔断线路：%s（连续 %d 次北上广均不可达）\n状态：已自动切至顺位下一节点，后台每 %d 分钟低频探活自动恢复",
+			alerts = append(alerts, fmt.Sprintf("🚨 维昼从机疑似被阻断（已自动熔断切流）\n节点：%s\n熔断线路：%s（连续 %d 次北上广均不可达）\n状态：已自动切至顺位下一节点，后台每 %d 分钟低频探活自动恢复",
 				nodeName, strings.Join(newlyTripped, "、"), failThresh, recMin))
 		}
 	}
 	if len(newlyRecovered) > 0 {
 		if isMaster {
-			alerts = append(alerts, fmt.Sprintf("✅ 云渡主机三网连通已恢复\n节点：%s\n恢复线路：%s",
+			alerts = append(alerts, fmt.Sprintf("✅ 维昼主机三网连通已恢复\n节点：%s\n恢复线路：%s",
 				nodeName, strings.Join(newlyRecovered, "、")))
 		} else {
-			alerts = append(alerts, fmt.Sprintf("✅ 云渡从机连通已恢复（已自动重新分流）\n节点：%s\n恢复线路：%s\n状态：已自动解除熔断并重新加入分流池",
+			alerts = append(alerts, fmt.Sprintf("✅ 维昼从机连通已恢复（已自动重新分流）\n节点：%s\n恢复线路：%s\n状态：已自动解除熔断并重新加入分流池",
 				nodeName, strings.Join(newlyRecovered, "、")))
 		}
 	}

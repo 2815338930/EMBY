@@ -158,6 +158,9 @@ func (pm *ProxyManager) StartSite(site Site) error {
 	proxyTransport.MaxIdleConnsPerHost = 64
 	proxyTransport.ReadBufferSize = 128 << 10
 	proxyTransport.WriteBufferSize = 128 << 10
+	if err := applySiteOutboundProxyTransport(proxyTransport, site.OutboundProxyURL); err != nil {
+		return err
+	}
 	inst.transport = proxyTransport
 	egressTransport := http.RoundTripper(&edgeEgressTransport{base: proxyTransport})
 	inst.shareLogout = newShareLogoutFunc(egressTransport, target, policy, configuredHeaders)
@@ -173,7 +176,8 @@ func (pm *ProxyManager) StartSite(site Site) error {
 	}
 
 	proxy := &httputil.ReverseProxy{
-		Transport: baseTransport,
+		FlushInterval: -1,
+		Transport:     baseTransport,
 		Rewrite: func(proxyReq *httputil.ProxyRequest) {
 			ingressPrefix, _ := proxyReq.In.Context().Value(pathIngressContextKey{}).(string)
 			if redirectPolicy.configured {
@@ -207,6 +211,12 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			}
 			applySiteForwardedHost(proxyReq.Out.Header, proxyReq.In, site)
 			configuredHeaders.apply(proxyReq.Out.Header, upstream)
+			if site.CleanOrigin {
+				applyCleanOriginHeaders(proxyReq.Out.Header, upstream)
+			}
+			if site.BlockTranscode && proxyReq.In.URL != nil && isPlaybackInfoRequest(proxyReq.In.URL.Path) {
+				proxyReq.Out.Header.Set("Accept-Encoding", "identity")
+			}
 			// Backup lines apply to the configured main upstream, including proxied
 			// playback reads and replayable PlaybackInfo requests. Separate playback
 			// targets, direct video, redirects and WebSockets keep their own routes.
@@ -286,6 +296,12 @@ func (pm *ProxyManager) StartSite(site Site) error {
 				effectivePrefix = requestPathIngressPrefix(resp.Request.Context(), site.PathPrefix)
 			}
 			rewriteRelative := (effectivePrefix != "" || ingressUsesPath(site.IngressMode)) && dynamicIssuer != nil
+			if site.BlockTranscode {
+				if err := stripTranscodingFromPlaybackInfoResponse(resp); err != nil {
+					rollbackDynamicResponseAuthorities(resp)
+					return err
+				}
+			}
 			if err := rewriteSiteStructuredResponse(resp, site.MainVideoStreamMode == mainVideoStreamModeDirect, dynamicIssuer, dynamicResponse || rewriteRelative, expectedSource); err != nil {
 				rollbackDynamicResponseAuthorities(resp)
 				return err
@@ -304,6 +320,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 				prefixPathIngressResponse(resp, effectivePrefix, target.Path)
 				return nil
 			}
+			disableUpstreamProxyBufferingIfStreaming(resp)
 			stripPanelSessionSetCookies(resp.Header)
 			prefixPathIngressResponse(resp, effectivePrefix, target.Path)
 			if err := prepareAssetCacheResponse(resp, pm.assetCache, site); err != nil {
@@ -423,6 +440,10 @@ func (pm *ProxyManager) StartSite(site Site) error {
 				writeShareJSONError(w, http.StatusForbidden, "当前客户端已被禁止连接")
 				return
 			}
+		}
+		if site.BlockTranscode && isEmbyTranscodeRequest(r) {
+			writeShareJSONError(w, http.StatusForbidden, "当前站点已禁止源站转码，请使用客户端直连播放")
+			return
 		}
 		trafficMeter := newRequestTrafficMeter(inst)
 		defer trafficMeter.finish(time.Now())

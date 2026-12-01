@@ -346,7 +346,7 @@ func TestInPlayerFavoriteSiteSwitchAndEdgeFullJPCO(t *testing.T) {
 		t.Fatalf("single login = %d", singleResp.StatusCode)
 	}
 	code, _, raw = doJSON(http.MethodGet, "/single/emby/Users/uid-uhd/Items?ParentId="+shareSwitchLibraryID, "tok-uhd")
-	if code == http.StatusOK && (strings.Contains(raw, "云渡快捷切服") || !strings.Contains(raw, `"server":"uhd"`)) {
+	if code == http.StatusOK && (strings.Contains(raw, "维昼快捷切服") || !strings.Contains(raw, `"server":"uhd"`)) {
 		t.Fatalf("single-site user should proxy to upstream and not expose virtual switch library: %s", raw)
 	}
 }

@@ -18,7 +18,7 @@ type Header = { name: string; value: string; configured: boolean }
 interface EditorState {
   name: string; target: string; lines: Line[]; ingress: string; pathPrefix: string; routePrefix: string; publicHost: string; port: string | number
   routing: string; edgeRoutingMode: 'global' | 'master' | 'edge_full'; edgePinnedNodeId: number; profile: string; rules: { type: string; value: string }[]; playbackURL: string; streamHosts: string[]
-  ua: string; customUA: string; customClient: string; customVersion: string; clientIP: string; headers: Header[]
+  ua: string; customUA: string; customClient: string; customVersion: string; clientIP: string; cleanOrigin: boolean; outboundProxy: string; blockTranscode: boolean; headers: Header[]
   cache: boolean; cacheHours: string | number; cacheMB: string | number; cacheRules: string; quotaGB: string | number; speed: string | number
   extremeAck: boolean; extremeName: string
 }
@@ -43,6 +43,9 @@ const cfg = ref<EditorState>({
   customClient: '',
   customVersion: '',
   clientIP: 'both',
+  cleanOrigin: false,
+  outboundProxy: '',
+  blockTranscode: false,
   headers: [] as Header[],
   cache: false,
   cacheHours: 24 as string | number,
@@ -106,6 +109,9 @@ watch(
       customClient: s.custom_client || '',
       customVersion: s.custom_version || '',
       clientIP: ['both', 'real_ip', 'none'].includes(s.client_ip_mode) ? s.client_ip_mode : 'both',
+      cleanOrigin: !!s.clean_origin,
+      outboundProxy: s.outbound_proxy_url || '',
+      blockTranscode: !!s.block_transcode,
       headers: (Array.isArray(s.upstream_headers) ? s.upstream_headers : []).map((h: any) => ({ name: h.name || '', value: '', configured: true })),
       cache: !!s.asset_cache_enabled,
       cacheHours: s.asset_cache_ttl_sec ? Math.round(s.asset_cache_ttl_sec / 3600) : 24,
@@ -417,6 +423,9 @@ function buildPayload(): Record<string, unknown> | null {
     upstream_headers: headers.map(h => ({ name: h.name.trim(), value: h.value.trim() })),
     ua_mode: cfg.value.ua,
     client_ip_mode: cfg.value.clientIP,
+    clean_origin: !!cfg.value.cleanOrigin,
+    outbound_proxy_url: cfg.value.outboundProxy.trim(),
+    block_transcode: !!cfg.value.blockTranscode,
     custom_user_agent: cfg.value.ua === 'custom' ? cfg.value.customUA.trim() : '',
     custom_client: cfg.value.ua === 'custom' ? cfg.value.customClient.trim() : '',
     custom_version: cfg.value.ua === 'custom' ? cfg.value.customVersion.trim() : '',
@@ -664,6 +673,11 @@ async function save() {
               <option value="none">不透传</option>
             </select>
           </UiField>
+          <UiSwitch v-model="cfg.cleanOrigin" label="纯净回源（防反代检测）" description="剥离 X-Forwarded-* / Via 等代理头，并将 Origin 与 Referer 改写为上游同源地址。" />
+          <UiField label="站点级出口代理" for="se-proxy" help="可选，支持 http://、https://、socks5://、socks5h://（如 socks5://127.0.0.1:1080）。">
+            <input id="se-proxy" v-model="cfg.outboundProxy" class="input mono" placeholder="留空表示直连上游" />
+          </UiField>
+          <UiSwitch v-model="cfg.blockTranscode" label="禁止源站转码（强制直连）" description="移除 PlaybackInfo 中的转码地址并拦截 hls1 / master.m3u8 转码请求，保护源站 CPU。" />
         </fieldset>
         <fieldset>
           <legend>固定请求头</legend>

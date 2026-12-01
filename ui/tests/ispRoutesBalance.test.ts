@@ -127,7 +127,7 @@ describe('IspRoutesView 阶梯负载均衡与策略精简 (v1.5.3)', () => {
     await flushPromises()
 
     const segButtons = wrapper.findAll('.strategy-bar .seg button').map(b => b.text())
-    expect(segButtons).toEqual(['手动优先级', '负载均衡'])
+    expect(segButtons).toEqual(['手动优先级', '延迟优先', '负载均衡'])
     expect(wrapper.text()).not.toContain('自动择优')
     expect(wrapper.text()).toContain('负载均衡 (2 台)')
 

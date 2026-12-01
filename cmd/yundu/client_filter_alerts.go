@@ -526,7 +526,7 @@ func checkAndSendShareAlerts(ctx context.Context, db *DB, shares *shareUserRunti
 		return
 	}
 	var sb strings.Builder
-	sb.WriteString("🔔 云渡分享账号状态提醒\n")
+	sb.WriteString("🔔 维昼分享账号状态提醒\n")
 	for _, a := range alerts {
 		sb.WriteString("\n• ")
 		sb.WriteString(a.message)

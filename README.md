@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="web/static/favicon.svg" alt="云渡 Yundu" width="68" height="68" />
+<img src="web/static/favicon.svg" alt="维昼 Yundu" width="68" height="68" />
 
-# 云渡 · Yundu
+# 维昼 · Yundu
 
 **单文件 Emby 多站点反代 & 主从机三网智能分流面板**
 
@@ -21,10 +21,10 @@
 
 ---
 
-## 为什么做云渡？
+## 为什么做维昼？
 
 - **手里有多台线路鸡 / NAT 小鸡，想按三网就近加速 Emby**：一台主控统一管理，从机仅一个轻量 Go Agent（内存约 `15–25 MB`，支持 Debian / Ubuntu / Alpine / NAT 端口映射），电信 / 联通 / 移动各自按优先级、负载均衡与分时避峰自动调度。
-- **想把 Emby 安全分享给亲友，不想暴露源站密码，也不想折腾多套地址**：给朋友发独立账号 + 专属固定后缀（如 `/alice`），源站由云渡代登；朋友在自助页拖拽即可无感切服（正在播放不中断，看完自动切），还能防朋友忘关海外代理烧双倍流量。
+- **想把 Emby 安全分享给亲友，不想暴露源站密码，也不想折腾多套地址**：给朋友发独立账号 + 专属固定后缀（如 `/alice`），源站由维昼代登；朋友在自助页拖拽即可无感切服（正在播放不中断，看完自动切），还能防朋友忘关海外代理烧双倍流量。
 - **遇到限 IP 的严格源站或赠送弹幕 API**：支持**同源单 IP 全链路**与**指定从机出口弹幕反代**（Fail-Closed 强绑定，从机离线直接拒绝，绝不回落主机 IP 泄露），且弹幕与分享账号有效期实时联动。
 
 ---
@@ -88,7 +88,7 @@
 ```mermaid
 flowchart LR
     Client["Emby 客户端 / 播放器<br/>(SenPlayer / Forward / Hills / Yamby)"]
-    Master["云渡主控 Master<br/>面板 · 分享账号鉴权 · 三网路由决策"]
+    Master["维昼主控 Master<br/>面板 · 分享账号鉴权 · 三网路由决策"]
     Edge["轻量从机 Agent (VPS / NAT)<br/>仅 ~20MB 内存 · 零数据库"]
     Emby["上游 Emby 源站"]
     Danmaku["上游弹幕 API<br/>(可限特定节点 IP)"]
@@ -181,5 +181,5 @@ CGO_ENABLED=0 go build -trimpath -buildvcs=false -o yundu ./cmd/yundu
 
 - 最新发布：`v1.8.5` · [完整更新记录](CHANGELOG.md) · [Releases](https://github.com/SonthyR/EMBY/releases/tag/v1.8.5)
 - **开源协议**：[MIT License](LICENSE)
-- **致谢上游**：云渡基于 [snnabb/Meridian](https://github.com/snnabb/Meridian) `v1.14.2`（MIT）二次开发，完整保留原作者版权声明；上游原始说明见 [docs/MERIDIAN-README.md](docs/MERIDIAN-README.md)。
+- **致谢上游**：维昼基于 [snnabb/Meridian](https://github.com/snnabb/Meridian) `v1.14.2`（MIT）二次开发，完整保留原作者版权声明；上游原始说明见 [docs/MERIDIAN-README.md](docs/MERIDIAN-README.md)。
 - **定位说明**：本项目面向个人多线路 Emby 体验优化与亲友小范围分享，请遵守所在地区法律法规及上游媒体服务器的使用条款。

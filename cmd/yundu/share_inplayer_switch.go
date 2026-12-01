@@ -409,7 +409,7 @@ func buildInPlayerSwitchSiteDTO(site inPlayerSwitchSite, viewState inPlayerSwitc
 		"RunTimeTicks":          int64(60 * 10000000),
 		"Overview":              overview,
 		"Taglines":              []string{tagline},
-		"Genres":                []string{"云渡快捷切服"},
+		"Genres":                []string{"维昼快捷切服"},
 		"ImageTags":             map[string]string{"Primary": imgTag},
 		"BackdropImageTags":     []string{imgTag},
 		"PrimaryImageAspectRatio": 0.6667,

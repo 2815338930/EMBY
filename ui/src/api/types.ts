@@ -21,7 +21,24 @@ export interface Site {
   edge_pinned_node_id?: number
   traffic_used?: number
   monthly_traffic?: number
+  clean_origin?: boolean
+  outbound_proxy_url?: string
+  block_transcode?: boolean
   [key: string]: unknown
+}
+
+export interface ReverseProxyCheckResult {
+  remote_addr: string
+  resolved_client_ip: string
+  trusted_proxy_matched: boolean
+  is_loopback_client_ip: boolean
+  host: string
+  x_real_ip: string
+  x_forwarded_for: string
+  x_forwarded_proto: string
+  range_header_present: boolean
+  warnings?: string[]
+  nginx_config: string
 }
 
 export interface SiteAccount {
@@ -346,7 +363,7 @@ export interface EdgeAutoHTTPSInput {
   cf_api_token?: string
 }
 
-export type ISPRouteStrategy = 'priority' | 'balance'
+export type ISPRouteStrategy = 'priority' | 'balance' | 'latency'
 export type ISPRouteScheduleMode = 'always' | 'avoid' | 'only'
 
 export interface ISPRouteSchedulePatch {

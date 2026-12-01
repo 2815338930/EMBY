@@ -321,6 +321,7 @@ function onScheduleSaved(res: ISPRoutesResponse) {
 
 const STRATEGIES: { key: ISPRouteStrategy; label: string }[] = [
   { key: 'priority', label: '手动优先级' },
+  { key: 'latency', label: '延迟优先' },
   { key: 'balance', label: '负载均衡' },
 ]
 
@@ -564,6 +565,9 @@ async function deleteIPDB(version: 'v4' | 'v6') {
             </div>
             <p v-if="!group.block_connect && group.strategy === 'balance'" class="strategy-hint faint">
               负载均衡：按拖拽顺序依次填满每台播放路数上限（1 台观看设备计 1 路，全站共享单机上限），全满后按排序轮流顺延；主机开启开关即平等参与。
+            </p>
+            <p v-else-if="!group.block_connect && group.strategy === 'latency'" class="strategy-hint faint">
+              延迟优先：根据三网探测延迟（ms）自动选择当前延迟最低的可用节点；已熔断或未探测的节点自动靠后，带 20ms 防抖动切换。
             </p>
 
             <TransitionGroup name="list" tag="ul" class="node-list" :class="{ dimmed: group.block_connect }">

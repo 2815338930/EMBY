@@ -69,8 +69,8 @@ func TestEdgeAgentUpstreamDisablesHTTP2AndIsolatesConcurrentStreams(t *testing.T
 	if !tr.DisableCompression {
 		t.Fatalf("expected DisableCompression=true on edge upstreamTransport")
 	}
-	if tr.ReadBufferSize < 128<<10 || tr.WriteBufferSize < 128<<10 {
-		t.Fatalf("expected >=128KB read/write buffers, got read=%d write=%d", tr.ReadBufferSize, tr.WriteBufferSize)
+	if tr.ReadBufferSize < 32<<10 || tr.WriteBufferSize < 32<<10 {
+		t.Fatalf("expected >=32KB read/write buffers, got read=%d write=%d", tr.ReadBufferSize, tr.WriteBufferSize)
 	}
 
 	// Trust only the test CA while preserving all HTTP/1.1 isolation & TLS settings.

@@ -663,7 +663,7 @@ func buildInPlayerProfileCardDTOs(snap inPlayerProfileSnapshot, serverID string)
 			"RunTimeTicks":            int64(60 * 10000000),
 			"Overview":                overview,
 			"Taglines":                []string{tagline},
-			"Genres":                  []string{"云渡个人信息"},
+			"Genres":                  []string{"维昼个人信息"},
 			"ImageTags":               map[string]string{"Primary": imgTag},
 			"BackdropImageTags":       []string{imgTag},
 			"PrimaryImageAspectRatio": 0.6667,

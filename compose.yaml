@@ -1,0 +1,38 @@
+services:
+  weizhou:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: weizhou-emby:latest
+    container_name: weizhou
+    user: "10001:10001"
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - weizhou-data:/app/data
+    environment:
+      PORT: "9090"
+      DB_PATH: /app/data/meridian.db
+      PANEL_BIND_ADDR: 0.0.0.0
+      ALLOW_INSECURE_HTTP: "true"
+      # 若宿主机使用宝塔/Nginx 反代连接容器映射端口，请把 172.16.0.0/12 替换为实际 Docker 网桥或宿主机代理来源 CIDR
+      # TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128,172.17.0.1/32"
+      # 建议在同级 .env 中配置持久化密钥（首次启动未配置时会自动生成并写入 /app/data/.meridian-secrets）：
+      # JWT_SECRET / UPSTREAM_HEADER_KEY / DYNAMIC_ROUTE_KEY / MERIDIAN_SECRET_KEY / SETUP_TOKEN
+
+volumes:
+  weizhou-data:

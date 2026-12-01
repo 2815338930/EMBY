@@ -362,3 +362,71 @@ func hasUpgradeIntent(r *http.Request) bool {
 	return strings.TrimSpace(r.Header.Get("Upgrade")) != "" ||
 		headerHasToken(r.Header, "Connection", "upgrade")
 }
+
+func isStreamingMediaContentType(contentType string) bool {
+	ct := strings.ToLower(strings.TrimSpace(contentType))
+	if semi := strings.IndexByte(ct, ';'); semi >= 0 {
+		ct = strings.TrimSpace(ct[:semi])
+	}
+	if strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "audio/") {
+		return true
+	}
+	switch ct {
+	case "application/octet-stream",
+		"application/vnd.apple.mpegurl",
+		"application/x-mpegurl",
+		"application/dash+xml",
+		"video/mp2t":
+		return true
+	default:
+		return false
+	}
+}
+
+func disableUpstreamProxyBufferingIfStreaming(resp *http.Response) {
+	if resp == nil || resp.Header == nil {
+		return
+	}
+	if resp.Header.Get("X-Accel-Buffering") != "" {
+		return
+	}
+	streaming := resp.StatusCode == http.StatusPartialContent ||
+		resp.Header.Get("Content-Range") != "" ||
+		isStreamingMediaContentType(resp.Header.Get("Content-Type")) ||
+		(resp.Request != nil && (isMainVideoStreamRequest(resp.Request) || isPlaybackRequest(resp.Request.URL.Path)))
+	if streaming {
+		resp.Header.Set("X-Accel-Buffering", "no")
+	}
+}
+
+func copyFlushing(w http.ResponseWriter, r io.Reader) (int64, error) {
+	flusher, canFlush := w.(http.Flusher)
+	if !canFlush {
+		return io.Copy(w, r)
+	}
+	buf := make([]byte, 32*1024)
+	var total int64
+	for {
+		nr, er := r.Read(buf)
+		if nr > 0 {
+			nw, ew := w.Write(buf[:nr])
+			if nw > 0 {
+				total += int64(nw)
+				flusher.Flush()
+			}
+			if ew != nil {
+				return total, ew
+			}
+			if nr != nw {
+				return total, io.ErrShortWrite
+			}
+		}
+		if er != nil {
+			if errors.Is(er, io.EOF) {
+				return total, nil
+			}
+			return total, er
+		}
+	}
+}
+

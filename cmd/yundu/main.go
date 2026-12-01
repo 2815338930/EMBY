@@ -263,6 +263,7 @@ func main() {
 	mux.HandleFunc("/api/dashboard-trends", cors(app.authMiddleware(app.handleDashboardTrends)))
 	mux.HandleFunc("/api/dashboard-analytics", cors(app.authMiddleware(app.handleDashboardAnalytics)))
 	mux.HandleFunc("/api/system-settings", cors(app.authMiddleware(app.handleSystemSettings)))
+	mux.HandleFunc("/api/panel/reverse-proxy-check", cors(app.authMiddleware(app.handleReverseProxyCheck)))
 	mux.HandleFunc("/api/ingress-capabilities", cors(app.authMiddleware(app.handleIngressCapabilities)))
 	mux.HandleFunc("/api/panel-certificate", cors(app.authMiddleware(app.handlePanelCertificate)))
 	mux.HandleFunc("/api/system/update/check", cors(app.authMiddleware(app.handleSystemUpdateCheck)))
@@ -384,7 +385,7 @@ func main() {
 	}
 
 	log.Println("============================================================")
-	log.Printf("  Yundu (云渡) - Emby sharing and reverse proxy panel %s", appVersion)
+	log.Printf("  Yundu (维昼) - Emby sharing and reverse proxy panel %s", appVersion)
 	panelScheme := "http"
 	if panelTLSEnabled {
 		panelScheme = "https"

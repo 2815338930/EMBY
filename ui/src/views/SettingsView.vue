@@ -11,6 +11,7 @@ import TelegramSettings from '@/components/settings/TelegramSettings.vue'
 import UpdateSettings from '@/components/settings/UpdateSettings.vue'
 import ClientFilterSettings from '@/components/settings/ClientFilterSettings.vue'
 import { api, sitesApi } from '@/api'
+import type { ReverseProxyCheckResult } from '@/api/types'
 import { confirm } from '@/stores/confirm'
 import { errorMessage, toast } from '@/stores/toast'
 
@@ -21,6 +22,7 @@ const SECTIONS = [
   { key: 'logs', label: '请求日志' },
   { key: 'backup', label: '备份与恢复' },
   { key: 'tls', label: '面板地址与证书' },
+  { key: 'reverse-proxy', label: '反代自检与配置' },
   { key: 'edge-https', label: '从机自动 HTTPS' },
   { key: 'telegram', label: 'Telegram 机器人' },
   { key: 'update', label: '版本更新' },
@@ -39,6 +41,33 @@ const settings = ref<Settings | null>(null)
 const original = ref('')
 const saving = ref(false)
 const version = ref('')
+
+const rpCheck = ref<ReverseProxyCheckResult | null>(null)
+const rpLoading = ref(false)
+async function runReverseProxyCheck() {
+  rpLoading.value = true
+  try {
+    rpCheck.value = await api.get<ReverseProxyCheckResult>('/api/panel/reverse-proxy-check')
+  } catch (error) {
+    toast.error(errorMessage(error, '反代自检失败'))
+  } finally {
+    rpLoading.value = false
+  }
+}
+async function copyNginxConfig() {
+  if (!rpCheck.value?.nginx_config) return
+  try {
+    await navigator.clipboard.writeText(rpCheck.value.nginx_config)
+    toast.success('已复制 Nginx / 宝塔反代配置')
+  } catch {
+    toast.error('复制失败，请手动选中复制')
+  }
+}
+watch(section, val => {
+  if (val === 'reverse-proxy' && !rpCheck.value && !rpLoading.value) {
+    runReverseProxyCheck()
+  }
+}, { immediate: true })
 
 const TIMEZONES = ['Asia/Shanghai', 'Asia/Hong_Kong', 'Asia/Taipei', 'Asia/Tokyo', 'Asia/Singapore', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'UTC']
 const LOG_TYPES = [
@@ -151,7 +180,7 @@ async function doRestore() {
 
 <template>
   <div>
-    <PageHeader title="设置" :description="version ? `云渡 ${version}` : ''" />
+    <PageHeader title="设置" :description="version ? `维昼 ${version}` : ''" />
     <div class="layout">
       <nav class="side">
         <button v-for="s in SECTIONS" :key="s.key" type="button" :class="{ on: section === s.key }" @click="section = s.key">{{ s.label }}</button>
@@ -194,7 +223,7 @@ async function doRestore() {
             <UiSwitch
               v-model="settings.in_player_profile_enabled"
               label="在「我的媒体」第 1 位显示「我的」个人信息卡片"
-              description="对所有云渡分享账号生效；首页展示到期或流量智能摘要，点进可查看账号有效期、流量与限速、设备与播放路数、当前出口线路及自助管理页提示。"
+              description="对所有维昼分享账号生效；首页展示到期或流量智能摘要，点进可查看账号有效期、流量与限速、设备与播放路数、当前出口线路及自助管理页提示。"
             />
             <UiField label="站长公告（选填）" for="st-profile-notice" help="展示在个人信息卡片第 5 张卡内，最多 500 字；留空则保留为「自助管理页」提示卡。">
               <textarea
@@ -266,6 +295,34 @@ async function doRestore() {
 
         <ClientFilterSettings v-if="section === 'client-filter'" />
         <TlsSettings v-if="section === 'tls'" />
+        <template v-if="section === 'reverse-proxy'">
+          <section class="group">
+            <h2>宝塔 / Nginx 反向代理自检</h2>
+            <p class="faint p">检测前置反代是否正确传递真实 IP、协议头与 Range 请求，并生成推荐的防缓冲配置。</p>
+            <div class="actions">
+              <UiButton variant="primary" :loading="rpLoading" @click="runReverseProxyCheck">重新检测</UiButton>
+            </div>
+            <div v-if="rpCheck" class="grid">
+              <UiField label="解析客户端 IP"><input class="input mono" :value="rpCheck.resolved_client_ip || '-'" readonly /></UiField>
+              <UiField label="直连来源 IP"><input class="input mono" :value="rpCheck.remote_addr || '-'" readonly /></UiField>
+              <UiField label="X-Real-IP"><input class="input mono" :value="rpCheck.x_real_ip || '未传递'" readonly /></UiField>
+              <UiField label="X-Forwarded-Proto"><input class="input mono" :value="rpCheck.x_forwarded_proto || '未传递'" readonly /></UiField>
+              <UiField label="信任代理命中"><input class="input mono" :value="rpCheck.trusted_proxy_matched ? '是' : '否'" readonly /></UiField>
+              <UiField label="Range 头透传"><input class="input mono" :value="rpCheck.range_header_present ? '正常' : '被丢弃'" readonly /></UiField>
+            </div>
+            <div v-if="rpCheck?.warnings?.length" class="checks" style="grid-template-columns: 1fr;">
+              <p v-for="(w, i) in rpCheck.warnings" :key="i" style="color: var(--danger, #e5484d); margin: 0;">⚠ {{ w }}</p>
+            </div>
+          </section>
+          <section v-if="rpCheck" class="group">
+            <h2>一键生成宝塔 / Nginx 配置</h2>
+            <p class="faint p">已包含关闭缓冲（proxy_buffering off）、关闭 gzip、长超时与真实 IP 转发，适用于宝塔面板反向代理配置文件。</p>
+            <textarea class="input textarea mono" :value="rpCheck.nginx_config" rows="16" readonly />
+            <div class="actions">
+              <UiButton variant="primary" @click="copyNginxConfig">复制配置</UiButton>
+            </div>
+          </section>
+        </template>
         <EdgeAutoHttpsSettings v-if="section === 'edge-https'" />
         <TelegramSettings v-if="section === 'telegram'" />
         <UpdateSettings v-if="section === 'update'" />

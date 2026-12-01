@@ -78,6 +78,7 @@ func rebuildDynamicResponseHeaders(resp *http.Response) {
 		header.Set("Content-Disposition", "attachment")
 	}
 	header.Set("Cache-Control", "private, no-store")
+	header.Set("X-Accel-Buffering", "no")
 	header.Set("Content-Security-Policy", "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'")
 	header.Set("X-Frame-Options", "DENY")
 	header.Set("Referrer-Policy", "no-referrer")
@@ -221,7 +222,7 @@ func copyDynamicResponse(w http.ResponseWriter, resp *http.Response, method stri
 		return nil
 	}
 	// codeql[go/reflected-xss] -- dynamic responses are restricted to capability-authorized upstream data and hardened with CSP sandbox, no-store, nosniff, and non-active HTML content handling.
-	_, err := io.Copy(w, resp.Body)
+	_, err := copyFlushing(w, resp.Body)
 	return err
 }
 

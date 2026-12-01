@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -54,13 +55,15 @@ const (
 	edgeIPMismatchAlertTTL   = 15 * time.Minute
 	ispStrategyPriority      = "priority"
 	ispStrategyBalance       = "balance"
+	ispStrategyLatency       = "latency"
+	ispLatencyHysteresisMs   = 20
 	speedtestMetricMaxAge    = 30 * 24 * time.Hour
 )
 
 func normalizeISPStrategy(raw string) (string, bool) {
 	s := strings.ToLower(strings.TrimSpace(raw))
 	switch s {
-	case ispStrategyPriority, ispStrategyBalance:
+	case ispStrategyPriority, ispStrategyBalance, ispStrategyLatency:
 		return s, true
 	default:
 		return ispStrategyPriority, false
@@ -1461,16 +1464,113 @@ func (rt *edgeNodeRuntime) lookupISPGroup(clientIP string) string {
 	return ispGroupOther
 }
 
+type latencyCandidate struct {
+	nodeID    int64
+	name      string
+	publicURL string
+	token     string
+	latencyMs int
+}
+
+func ispProbeLatencyForGroup(health map[string]*ispHealthState, group string) int {
+	if len(health) == 0 {
+		return math.MaxInt
+	}
+	if group == ispGroupOther {
+		var sum, count int
+		for _, g := range probeableISPGroups {
+			if st := health[g]; st != nil && !st.tripped && st.latencyMs > 0 {
+				sum += st.latencyMs
+				count++
+			}
+		}
+		if count == 0 {
+			return math.MaxInt
+		}
+		return sum / count
+	}
+	if st := health[group]; st != nil && !st.tripped && st.latencyMs > 0 {
+		return st.latencyMs
+	}
+	return math.MaxInt
+}
+
+func pickLatencyCandidate(candidates []latencyCandidate, stickyNodeID int64, hasSticky bool) *latencyCandidate {
+	if len(candidates) == 0 {
+		return nil
+	}
+	bestIdx := 0
+	for i := 1; i < len(candidates); i++ {
+		if candidates[i].latencyMs < candidates[bestIdx].latencyMs {
+			bestIdx = i
+		}
+	}
+	if hasSticky {
+		for i := range candidates {
+			if candidates[i].nodeID != stickyNodeID {
+				continue
+			}
+			stickyLat := candidates[i].latencyMs
+			bestLat := candidates[bestIdx].latencyMs
+			if bestLat == math.MaxInt || (stickyLat != math.MaxInt && stickyLat <= bestLat+ispLatencyHysteresisMs) {
+				return &candidates[i]
+			}
+			break
+		}
+	}
+	return &candidates[bestIdx]
+}
+
 func (rt *edgeNodeRuntime) selectEgressTargetLocked(group string, watchingCounts map[int64]int, hasShareCounts bool, now time.Time) (edgeRouteDecision, int64) {
 	decision := edgeRouteDecision{
-		ISPGroup: group,
-		ISPLabel: ispGroupLabel(group),
-		NodeID:   0,
-		NodeName: rt.masterDisplayNameLocked(),
+		ISPGroup:             group,
+		ISPLabel:             ispGroupLabel(group),
+		NodeID:               0,
+		NodeName:             rt.masterDisplayNameLocked(),
 		balanceOrderRevision: rt.balanceOrderRevisions[group],
 	}
 	rules := rt.routes[group]
 	strategy := rt.strategyForGroupLocked(group)
+	if strategy == ispStrategyLatency {
+		candidates := make([]latencyCandidate, 0, len(rules))
+		for _, rule := range rules {
+			if !rule.Enabled || !rule.isScheduledActiveAt(now) {
+				continue
+			}
+			if rule.NodeID == 0 {
+				if rt.masterQuotaExceededLocked() {
+					continue
+				}
+				candidates = append(candidates, latencyCandidate{
+					nodeID:    0,
+					name:      decision.NodeName,
+					latencyMs: ispProbeLatencyForGroup(rt.master.ispHealth, group),
+				})
+				continue
+			}
+			node := rt.nodes[rule.NodeID]
+			if node != nil && node.routableForGroupAt(group, now) && node.supportsEgressControl() {
+				candidates = append(candidates, latencyCandidate{
+					nodeID:    node.id,
+					name:      node.name,
+					publicURL: node.publicURL(),
+					token:     node.tokenPlain,
+					latencyMs: ispProbeLatencyForGroup(node.ispHealth, group),
+				})
+			}
+		}
+		if chosen := pickLatencyCandidate(candidates, 0, false); chosen != nil {
+			if chosen.nodeID == 0 {
+				return decision, -1
+			}
+			decision.NodeID = chosen.nodeID
+			decision.NodeName = chosen.name
+			decision.PublicURL = chosen.publicURL
+			decision.Token = chosen.token
+			return decision, chosen.nodeID
+		}
+		return decision, -1
+	}
 	if strategy == ispStrategyBalance {
 		candidates := make([]balanceCandidate, 0, len(rules))
 		for _, rule := range rules {
@@ -1646,8 +1746,31 @@ func (rt *edgeNodeRuntime) evaluateEdgeFullHandoff(clientIP string, currentNodeI
 		eval.reason = "higher_priority_node"
 		return eval
 	}
-	// In balance/auto strategy within the same ISP group, stay pinned to the
-	// current routable & enabled node to avoid thrashing on every request.
+	if eval.strategy == ispStrategyLatency {
+		var curLat int
+		if currentNodeID < 0 {
+			curLat = ispProbeLatencyForGroup(rt.master.ispHealth, group)
+		} else if node := rt.nodes[currentNodeID]; node != nil {
+			curLat = ispProbeLatencyForGroup(node.ispHealth, group)
+		} else {
+			curLat = math.MaxInt
+		}
+		var bestLat int
+		if eval.targetLockedID < 0 {
+			bestLat = ispProbeLatencyForGroup(rt.master.ispHealth, group)
+		} else if node := rt.nodes[eval.targetLockedID]; node != nil {
+			bestLat = ispProbeLatencyForGroup(node.ispHealth, group)
+		} else {
+			bestLat = math.MaxInt
+		}
+		if (curLat == math.MaxInt && bestLat < math.MaxInt) || (bestLat != math.MaxInt && curLat != math.MaxInt && bestLat+ispLatencyHysteresisMs < curLat) {
+			eval.shouldHandoff = true
+			eval.reason = "lower_latency_node"
+			return eval
+		}
+	}
+	// In balance/latency strategy within the same ISP group, stay pinned to the
+	// current routable & enabled node unless latency improved beyond hysteresis.
 	return eval
 }
 
@@ -1709,6 +1832,45 @@ func (rt *edgeNodeRuntime) selectNodeForIPInternal(clientIP, shareTokenHash stri
 	}
 	rules := rt.routes[decision.ISPGroup]
 	strategy := rt.strategyForGroupLocked(decision.ISPGroup)
+	if strategy == ispStrategyLatency {
+		candidates := make([]latencyCandidate, 0, len(rules))
+		for _, rule := range rules {
+			if !rule.Enabled || !rule.isScheduledActiveAt(now) {
+				continue
+			}
+			if rule.NodeID == 0 {
+				if rt.masterQuotaExceededLocked() {
+					continue
+				}
+				candidates = append(candidates, latencyCandidate{
+					nodeID:    0,
+					name:      masterName,
+					latencyMs: ispProbeLatencyForGroup(rt.master.ispHealth, decision.ISPGroup),
+				})
+				continue
+			}
+			node := rt.nodes[rule.NodeID]
+			if node != nil && node.routableForGroupAt(decision.ISPGroup, now) {
+				candidates = append(candidates, latencyCandidate{
+					nodeID:    node.id,
+					name:      node.name,
+					publicURL: node.publicURL(),
+					token:     node.tokenPlain,
+					latencyMs: ispProbeLatencyForGroup(node.ispHealth, decision.ISPGroup),
+				})
+			}
+		}
+		if chosen := pickLatencyCandidate(candidates, stickyNodeID, hasSticky); chosen != nil {
+			decision.NodeID = chosen.nodeID
+			decision.NodeName = chosen.name
+			decision.PublicURL = chosen.publicURL
+			decision.Token = chosen.token
+			return decision
+		}
+		decision.NodeID = 0
+		decision.NodeName = masterName
+		return decision
+	}
 	if strategy == ispStrategyBalance {
 		candidates := make([]balanceCandidate, 0, len(rules))
 		for _, rule := range rules {
@@ -2652,6 +2814,33 @@ func (a *App) buildISPRouteGroups() []ispRouteGroupView {
 		activePool := make(map[int64]bool)
 		if !blockConnect {
 			switch strategy {
+			case ispStrategyLatency:
+				candidates := make([]latencyCandidate, 0, len(rules))
+				for _, rule := range rules {
+					if !rule.Enabled || !rule.isScheduledActiveAt(now) {
+						continue
+					}
+					if rule.NodeID == 0 {
+						if !a.pm.edges.masterQuotaExceededLocked() {
+							candidates = append(candidates, latencyCandidate{
+								nodeID:    0,
+								latencyMs: ispProbeLatencyForGroup(a.pm.edges.master.ispHealth, group),
+							})
+						}
+						continue
+					}
+					if node := a.pm.edges.nodes[rule.NodeID]; node != nil && node.routableForGroupAt(group, now) {
+						candidates = append(candidates, latencyCandidate{
+							nodeID:    node.id,
+							latencyMs: ispProbeLatencyForGroup(node.ispHealth, group),
+						})
+					}
+				}
+				if chosen := pickLatencyCandidate(candidates, 0, false); chosen != nil {
+					activePool[chosen.nodeID] = true
+				} else {
+					activePool[0] = true
+				}
 			case ispStrategyBalance:
 				for _, rule := range rules {
 					if !rule.Enabled || !rule.isScheduledActiveAt(now) {
