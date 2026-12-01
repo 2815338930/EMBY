@@ -2,7 +2,7 @@
 
 <img src="web/static/favicon.svg" alt="维昼 Yundu" width="68" height="68" />
 
-# 维昼 · Yundu
+# 维昼 · Weizhou
 
 **单文件 Emby 多站点反代 & 主从机三网智能分流面板**
 
