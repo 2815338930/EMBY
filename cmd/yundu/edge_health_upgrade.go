@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	edgeAgentReleaseBaseURL = "https://github.com/SonthyR/EMBY/releases/download"
+	edgeAgentReleaseBaseURL = "https://github.com/2815338930/EMBY/releases/download"
 	edgeAgentMaxBinaryBytes = 128 << 20
 	edgeProbeInterval       = 60 * time.Second
 	edgeAlertCheckInterval  = 15 * time.Second

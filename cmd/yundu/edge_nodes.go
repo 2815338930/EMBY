@@ -49,7 +49,7 @@ const (
 	edgeMaxTicketBytes       = 16 << 10
 	edgeHeartbeatBodyLimit   = 1 << 20
 	edgeNodeDefaultPort      = 19090
-	edgeInstallScriptRawBase = "https://raw.githubusercontent.com/SonthyR/EMBY/master/install.sh"
+	edgeInstallScriptRawBase = "https://raw.githubusercontent.com/2815338930/EMBY/master/install.sh"
 	ispSettingNonMainlandKey = "_non_mainland"
 	ispSettingEdgeBindIPKey  = "_edge_bind_client_ip"
 	edgeIPMismatchAlertTTL   = 15 * time.Minute
@@ -2078,7 +2078,7 @@ func (a *App) edgeNodeInstallCommand(nodeID int64, listenPort int, token, origin
 		edgeInstallScriptRawBase, origin, nodeID, token, listenPort)
 }
 
-const edgeUninstallScriptRawBase = "https://raw.githubusercontent.com/SonthyR/EMBY/master/uninstall-agent.sh"
+const edgeUninstallScriptRawBase = "https://raw.githubusercontent.com/2815338930/EMBY/master/uninstall-agent.sh"
 
 func edgeNodeUninstallCommand() string {
 	return fmt.Sprintf("curl -fsSL %s | sh", edgeUninstallScriptRawBase)
