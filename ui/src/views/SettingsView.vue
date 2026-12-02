@@ -145,7 +145,7 @@ async function exportBackup() {
       throw new Error(message)
     }
     const disposition = response.headers.get('Content-Disposition') || ''
-    const name = disposition.match(/filename="?([^";]+)"?/)?.[1] || `yundu-backup-${new Date().toISOString().slice(0, 10)}.zip`
+    const name = disposition.match(/filename="?([^";]+)"?/)?.[1] || `weizhou-backup-${new Date().toISOString().slice(0, 10)}.zip`
     const link = document.createElement('a')
     link.href = URL.createObjectURL(await response.blob())
     link.download = name

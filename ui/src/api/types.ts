@@ -95,6 +95,11 @@ export interface LiveShareSession {
   now_playing_position_seconds?: number
   now_playing_duration_seconds?: number
   now_playing_paused?: boolean
+  user_traffic_used?: number
+  user_traffic_quota?: number
+  user_session_count?: number
+  user_max_devices?: number
+  speed_limit?: number
   draining?: boolean
   created_at?: string
   last_seen_at: string

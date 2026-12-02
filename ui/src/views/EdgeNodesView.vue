@@ -1243,13 +1243,13 @@ async function resetNodeCircuit(node: EdgeNode) {
 @keyframes pulse { 50% { opacity: 0.4; } }
 .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .title-row h3 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.015em; }
-.status-pill { display: inline-flex; align-items: center; gap: 6px; height: 23px; padding: 0 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--surface-2); color: var(--text-2); }
-.status-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.status-pill { display: inline-flex; align-items: center; gap: 6px; height: 23px; padding: 0 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--surface-2); color: var(--text-2); white-space: nowrap; flex-shrink: 0; }
+.status-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
 .status-pill.good { color: var(--good); background: var(--good-soft); }
 .status-pill.warn { color: var(--warn); background: var(--warn-soft); }
 .status-pill.bad { color: var(--bad); background: var(--bad-soft); }
 .status-pill.muted { color: var(--text-3); }
-.tag { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 999px; font-size: 11px; background: var(--surface-2); color: var(--text-2); font-family: var(--mono); }
+.tag { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 999px; font-size: 11px; background: var(--surface-2); color: var(--text-2); font-family: var(--mono); white-space: nowrap; flex-shrink: 0; }
 .tag.good { color: var(--good); background: var(--good-soft); font-family: inherit; font-weight: 600; }
 .tag.warn { color: var(--warn); background: var(--warn-soft); font-family: inherit; font-weight: 600; }
 .tag.bad { color: var(--bad); background: var(--bad-soft); font-family: inherit; font-weight: 600; }

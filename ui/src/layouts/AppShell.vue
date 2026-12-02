@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronDown, LogOut, Menu, Moon, Search, Sun, SunMoon } from '@lucide/vue'
-import logo from '@/assets/logo.svg'
+import logo from '@/assets/logo.png'
 import NavIcon from '@/components/NavIcon.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import { navRoutes, type NavMeta } from '@/router'
@@ -199,8 +199,8 @@ function go(path: string) {
 .topbar-inner { max-width: 1240px; margin: 0 auto; height: 62px; padding: 0 28px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 
 .brand { display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; }
-.brand-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--hero-gradient); box-shadow: 0 3px 10px rgba(249, 87, 37, 0.22); }
-.brand-mark img { width: 17px; height: 17px; filter: brightness(0) invert(1); }
+.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; overflow: hidden; background: #0f172a; box-shadow: 0 3px 10px rgba(14, 165, 233, 0.22); }
+.brand-mark img { width: 100%; height: 100%; object-fit: cover; }
 .brand-name { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
 .brand-ver { padding: 2px 7px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 10.5px; color: var(--text-3); }
 

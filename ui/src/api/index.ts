@@ -156,6 +156,8 @@ export interface RequestLog {
   id: number
   site_id: number
   site_name: string
+  share_user_id?: number
+  share_username?: string
   resource_category: string
   status_code: number
   client_ip: string
@@ -178,6 +180,36 @@ export const logsApi = {
   },
   clear: () => api.del<unknown>('/api/request-logs'),
   clearAssetCache: () => api.del<unknown>('/api/asset-cache'),
+}
+
+export interface ShareRiskSettings {
+  enabled: boolean
+  window_minutes: number
+  max_ips: number
+  max_regions: number
+  auto_suspend: boolean
+  notify_telegram: boolean
+  cooldown_minutes: number
+}
+
+export interface ShareRiskEvent {
+  id: number
+  share_user_id: number
+  username: string
+  reason: string
+  detail: string
+  ip_count: number
+  region_count: number
+  sample_ips: string
+  action_taken: string
+  created_at: string
+}
+
+export const shareRiskApi = {
+  getSettings: () => api.get<ShareRiskSettings>('/api/share-risk/settings'),
+  saveSettings: (data: ShareRiskSettings) => api.put<ShareRiskSettings>('/api/share-risk/settings', data),
+  listEvents: () => api.get<ShareRiskEvent[]>('/api/share-risk/events'),
+  clearEvents: () => api.del<unknown>('/api/share-risk/events'),
 }
 
 export const dashboardApi = {

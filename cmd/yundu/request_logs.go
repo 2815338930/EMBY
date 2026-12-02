@@ -48,6 +48,8 @@ const (
 type requestLogEvent struct {
 	SiteID            int64
 	SiteName          string
+	ShareUserID       int64
+	ShareUsername     string
 	ResourceCategory  string
 	StatusCode        int
 	ClientIP          string
@@ -64,6 +66,8 @@ type RequestLog struct {
 	ID                int64  `json:"id"`
 	SiteID            int64  `json:"site_id"`
 	SiteName          string `json:"site_name"`
+	ShareUserID       int64  `json:"share_user_id,omitempty"`
+	ShareUsername     string `json:"share_username,omitempty"`
 	ResourceCategory  string `json:"resource_category"`
 	StatusCode        int    `json:"status_code"`
 	ClientIP          string `json:"client_ip"`
@@ -81,6 +85,7 @@ type RequestLog struct {
 type RequestLogFilter struct {
 	FromMS      int64
 	ToMS        int64
+	ShareUserID int64
 	Category    string
 	StatusGroup string
 	Query       string
@@ -262,13 +267,17 @@ func (d *DB) ListRequestLogs(filter RequestLogFilter) ([]RequestLog, error) {
 	case "5xx":
 		conditions = append(conditions, "status_code BETWEEN 500 AND 599")
 	}
+	if filter.ShareUserID > 0 {
+		conditions = append(conditions, "request_logs.share_user_id=?")
+		args = append(args, filter.ShareUserID)
+	}
 	if filter.Query != "" {
-		conditions = append(conditions, `(instr(lower(request_logs.site_name), lower(?))>0 OR instr(lower(COALESCE(sites.name, '')), lower(?))>0 OR instr(lower(request_logs.client_ip), lower(?))>0 OR instr(lower(request_logs.user_agent), lower(?))>0 OR instr(lower(request_logs.upstream_user_agent), lower(?))>0 OR instr(lower(request_logs.backend_address), lower(?))>0 OR instr(lower(request_logs.path), lower(?))>0 OR CAST(request_logs.status_code AS TEXT)=?)`)
-		for range 8 {
+		conditions = append(conditions, `(instr(lower(request_logs.site_name), lower(?))>0 OR instr(lower(COALESCE(sites.name, '')), lower(?))>0 OR instr(lower(request_logs.share_username), lower(?))>0 OR instr(lower(request_logs.client_ip), lower(?))>0 OR instr(lower(request_logs.user_agent), lower(?))>0 OR instr(lower(request_logs.upstream_user_agent), lower(?))>0 OR instr(lower(request_logs.backend_address), lower(?))>0 OR instr(lower(request_logs.path), lower(?))>0 OR CAST(request_logs.status_code AS TEXT)=?)`)
+		for range 9 {
 			args = append(args, filter.Query)
 		}
 	}
-	query := `SELECT request_logs.id, request_logs.site_id, request_logs.site_name, request_logs.resource_category, request_logs.status_code, request_logs.client_ip, request_logs.user_agent, request_logs.upstream_user_agent, request_logs.backend_address, request_logs.method, request_logs.path, request_logs.timeline_at_ms, request_logs.inbound_colo, request_logs.outbound_colo FROM request_logs LEFT JOIN sites ON sites.id=request_logs.site_id`
+	query := `SELECT request_logs.id, request_logs.site_id, request_logs.site_name, request_logs.share_user_id, request_logs.share_username, request_logs.resource_category, request_logs.status_code, request_logs.client_ip, request_logs.user_agent, request_logs.upstream_user_agent, request_logs.backend_address, request_logs.method, request_logs.path, request_logs.timeline_at_ms, request_logs.inbound_colo, request_logs.outbound_colo FROM request_logs LEFT JOIN sites ON sites.id=request_logs.site_id`
 	if len(conditions) > 0 {
 		query += " WHERE " + strings.Join(conditions, " AND ") // #nosec G202 -- conditions are fixed SQL fragments selected from validated filters; values remain parameters.
 	}
@@ -282,7 +291,7 @@ func (d *DB) ListRequestLogs(filter RequestLogFilter) ([]RequestLog, error) {
 	logs := make([]RequestLog, 0)
 	for rows.Next() {
 		var entry RequestLog
-		if err := rows.Scan(&entry.ID, &entry.SiteID, &entry.SiteName, &entry.ResourceCategory, &entry.StatusCode, &entry.ClientIP, &entry.UserAgent, &entry.UpstreamUserAgent, &entry.BackendAddress, &entry.Method, &entry.Path, &entry.RecordedAtMS, &entry.InboundColo, &entry.OutboundColo); err != nil {
+		if err := rows.Scan(&entry.ID, &entry.SiteID, &entry.SiteName, &entry.ShareUserID, &entry.ShareUsername, &entry.ResourceCategory, &entry.StatusCode, &entry.ClientIP, &entry.UserAgent, &entry.UpstreamUserAgent, &entry.BackendAddress, &entry.Method, &entry.Path, &entry.RecordedAtMS, &entry.InboundColo, &entry.OutboundColo); err != nil {
 			return nil, err
 		}
 		if entry.ResourceCategory == requestLogCategoryPlayback && isRequestLogPlaybackActivityPath(entry.Path) {
@@ -322,8 +331,8 @@ func (d *DB) writeRequestLogBatch(batch []queuedRequestLog) (int, error) {
 	defer tx.Rollback()
 	statement, err := tx.Prepare(`
 		INSERT INTO request_logs
-			(site_id, site_name, resource_category, status_code, client_ip, user_agent, upstream_user_agent, backend_address, inbound_colo, outbound_colo, method, path, recorded_at_ms, timeline_at_ms)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+			(site_id, site_name, share_user_id, share_username, resource_category, status_code, client_ip, user_agent, upstream_user_agent, backend_address, inbound_colo, outbound_colo, method, path, recorded_at_ms, timeline_at_ms)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 		WHERE EXISTS (SELECT 1 FROM sites WHERE id=?)`)
 	if err != nil {
 		return 0, err
@@ -335,6 +344,8 @@ func (d *DB) writeRequestLogBatch(batch []queuedRequestLog) (int, error) {
 		result, err := statement.Exec(
 			event.SiteID,
 			event.SiteName,
+			event.ShareUserID,
+			requestLogSafeText(event.ShareUsername, requestLogMaxSiteNameBytes),
 			event.ResourceCategory,
 			event.StatusCode,
 			event.ClientIP,
@@ -641,11 +652,11 @@ func (a *App) handleRequestLogs(w http.ResponseWriter, r *http.Request) {
 			StatusGroup: strings.ToLower(strings.TrimSpace(query.Get("status"))),
 			Query:       query.Get("q"),
 		}
-		for name, target := range map[string]*int64{"from_ms": &filter.FromMS, "to_ms": &filter.ToMS} {
+		for name, target := range map[string]*int64{"from_ms": &filter.FromMS, "to_ms": &filter.ToMS, "share_user_id": &filter.ShareUserID} {
 			if raw := strings.TrimSpace(query.Get(name)); raw != "" {
 				value, err := strconv.ParseInt(raw, 10, 64)
 				if err != nil || value < 0 {
-					a.jsonErr(w, http.StatusBadRequest, name+" must be a non-negative Unix millisecond timestamp")
+					a.jsonErr(w, http.StatusBadRequest, name+" must be a non-negative integer")
 					return
 				}
 				*target = value

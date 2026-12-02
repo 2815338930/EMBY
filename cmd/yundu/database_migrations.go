@@ -202,6 +202,8 @@ func (d *DB) migrateOnce() error {
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
 		site_name TEXT NOT NULL,
+		share_user_id INTEGER NOT NULL DEFAULT 0,
+		share_username TEXT NOT NULL DEFAULT '',
 		resource_category TEXT NOT NULL,
 		status_code INTEGER NOT NULL,
 		client_ip TEXT NOT NULL,
@@ -479,6 +481,8 @@ func (d *DB) migrateOnce() error {
 		{"outbound_colo", "ALTER TABLE request_logs ADD COLUMN outbound_colo TEXT NOT NULL DEFAULT ''"},
 		{"upstream_user_agent", "ALTER TABLE request_logs ADD COLUMN upstream_user_agent TEXT NOT NULL DEFAULT ''"},
 		{"backend_address", "ALTER TABLE request_logs ADD COLUMN backend_address TEXT NOT NULL DEFAULT ''"},
+		{"share_user_id", "ALTER TABLE request_logs ADD COLUMN share_user_id INTEGER NOT NULL DEFAULT 0"},
+		{"share_username", "ALTER TABLE request_logs ADD COLUMN share_username TEXT NOT NULL DEFAULT ''"},
 	} {
 		var exists int
 		if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('request_logs') WHERE name=?", migration.column).Scan(&exists); err != nil {
@@ -579,6 +583,9 @@ func (d *DB) migrateOnce() error {
 		return err
 	}
 	if err := ensureDanmakuSchema(ctx, conn); err != nil {
+		return err
+	}
+	if err := ensureShareRiskSchema(ctx, conn); err != nil {
 		return err
 	}
 

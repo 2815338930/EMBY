@@ -404,7 +404,7 @@ func (m *panelCertificateManager) issueCloudflare(ctx context.Context, email, to
 	if err != nil {
 		return nil, err
 	}
-	client := &acme.Client{Key: accountKey, DirectoryURL: directoryURL, UserAgent: "Yundu/" + appVersion}
+	client := &acme.Client{Key: accountKey, DirectoryURL: directoryURL, UserAgent: "WeiZhou/" + appVersion}
 	_, err = client.Register(ctx, &acme.Account{Contact: []string{"mailto:" + strings.TrimSpace(email)}}, acme.AcceptTOS)
 	if err != nil && !errors.Is(err, acme.ErrAccountAlreadyExists) {
 		return nil, fmt.Errorf("register ACME account: %w", err)

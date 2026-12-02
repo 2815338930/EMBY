@@ -396,6 +396,8 @@ func (pm *ProxyManager) StartSite(site Site) error {
 		defer inst.endHTTPRequest(requestController)
 		normalizeEmbeddedDynamicCapabilityRequestPath(r.URL)
 		clientRequestContext := r.Context()
+		var shareLogin *shareLoginPending
+		var shareUser *shareUserState
 		requestLogWriter := &requestLogResponseWriter{ResponseWriter: w}
 		requestLogEntry := newRequestLogEvent(site, r, inst.trustedProxies, policy)
 		defer func() {
@@ -406,6 +408,17 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			requestLogEntry.OutboundColo = requestLogColo(requestLogWriter.Header().Get("CF-Ray"))
 			if tracker := backendAddressTrackerFromContext(r.Context()); tracker != nil {
 				requestLogEntry.BackendAddress = tracker.Get()
+			}
+			if shareUser != nil {
+				requestLogEntry.ShareUserID = shareUser.id
+				requestLogEntry.ShareUsername = requestLogSafeText(shareUser.username, requestLogMaxSiteNameBytes)
+			} else if shareLogin != nil {
+				if shareLogin.user != nil {
+					requestLogEntry.ShareUserID = shareLogin.user.id
+					requestLogEntry.ShareUsername = requestLogSafeText(shareLogin.user.username, requestLogMaxSiteNameBytes)
+				} else if shareLogin.parsed != nil && strings.TrimSpace(shareLogin.parsed.username) != "" {
+					requestLogEntry.ShareUsername = requestLogSafeText(strings.TrimSpace(shareLogin.parsed.username), requestLogMaxSiteNameBytes)
+				}
 			}
 			pm.database.EnqueueRequestLog(requestLogEntry)
 		}()
@@ -450,8 +463,6 @@ func (pm *ProxyManager) StartSite(site Site) error {
 		r = r.WithContext(context.WithValue(r.Context(), requestTrafficMeterContextKey{}, trafficMeter))
 
 		// Share users: sign-in swap, token checks and per-user metering.
-		var shareLogin *shareLoginPending
-		var shareUser *shareUserState
 		var shareSessionHash string
 		var finishShareActivity func()
 		finishEdgeFullRequest := func() {}

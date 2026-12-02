@@ -73,15 +73,15 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
   box-shadow: var(--shadow);
   outline: none;
 }
-.head { display: flex; align-items: flex-start; gap: 10px; padding: 20px 20px 16px 24px; border-bottom: 1px solid var(--border); }
+.head { display: flex; align-items: flex-start; gap: 10px; padding: 20px 20px 16px 24px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .titles { flex: 1; min-width: 0; }
 .titles :deep(h2), h2 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub { margin: 3px 0 0; font-size: 12.5px; color: var(--text-3); }
-.close { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--text-2); cursor: pointer; transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+.close { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--text-2); cursor: pointer; transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
 .close:hover { background: var(--surface-hover); color: var(--text); }
 .close svg { width: 16px; height: 16px; }
-.body { flex: 1; overflow: auto; padding: 20px 24px 26px; overscroll-behavior: contain; }
-.foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 24px; border-top: 1px solid var(--border); background: var(--surface); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.body { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px 26px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 24px; border-top: 1px solid var(--border); background: var(--surface); border-radius: 0 0 var(--radius-lg) var(--radius-lg); flex-shrink: 0; }
 
 .drawer-enter-active, .drawer-leave-active { transition: background 220ms var(--ease); }
 .drawer-enter-active .drawer, .drawer-leave-active .drawer { transition: transform 280ms var(--ease), opacity 200ms var(--ease); }
@@ -89,7 +89,20 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
 .drawer-enter-from .drawer, .drawer-leave-to .drawer { transform: translateX(24px); opacity: 0; }
 
 @media (max-width: 720px) {
-  .drawer { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 92vh; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .drawer {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 88vh;
+    max-height: calc(100dvh - max(16px, env(safe-area-inset-top)) - 8px);
+    border-radius: 16px 16px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .head { padding: 16px 16px 14px 18px; }
+  .body { padding: 16px 18px 22px; }
+  .foot { padding: 12px 18px; }
   .drawer-enter-from .drawer, .drawer-leave-to .drawer { transform: translateY(32px); }
   .foot > :deep(*) { flex: 1; }
 }

@@ -70,7 +70,7 @@ func fetchUpdateRelease(ctx context.Context, client *http.Client, endpoint, curr
 		return result, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "Yundu/"+appVersion)
+	req.Header.Set("User-Agent", "WeiZhou/"+appVersion)
 	resp, err := client.Do(req)
 	if err != nil {
 		return result, errors.New("无法连接 GitHub，请稍后重试")

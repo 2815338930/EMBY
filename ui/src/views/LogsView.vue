@@ -128,7 +128,7 @@ async function copy(value: string) {
             <option value="4xx">客户端错误 4xx</option>
             <option value="5xx">服务端错误 5xx</option>
           </select>
-          <label class="search"><Search /><input v-model="query" data-page-search type="search" placeholder="搜索路径、IP、UA…" aria-label="搜索日志" /></label>
+          <label class="search"><Search /><input v-model="query" data-page-search type="search" placeholder="搜索用户、路径、IP、UA…" aria-label="搜索日志" /></label>
         </div>
       </div>
       <div class="meta">
@@ -137,11 +137,12 @@ async function copy(value: string) {
       </div>
 
       <div class="table" role="table">
-        <div class="row head" role="row"><span>时间</span><span>状态</span><span>请求</span><span>站点</span><span>类别</span><span>客户端</span></div>
+        <div class="row head" role="row"><span>时间</span><span>状态</span><span>请求</span><span>用户</span><span>站点</span><span>类别</span><span>客户端</span></div>
         <div v-for="log in logs" :key="log.id" class="row item" role="row" tabindex="0" :class="{ active: selected?.id === log.id }" @click="selected = log" @keydown.enter="selected = log">
           <span class="num faint">{{ time(log.recorded_at_ms) }}</span>
           <span class="num code" :class="tone(log.status_code)">{{ log.status_code }}</span>
           <span class="req"><span class="method">{{ log.method }}</span><span class="mono path">{{ log.path }}</span></span>
+          <span class="user" :class="{ faint: !log.share_username }">{{ log.share_username || '—' }}</span>
           <span class="site">{{ log.site_name }}</span>
           <span class="faint">{{ CATEGORIES[log.resource_category] || log.resource_category }}</span>
           <span class="mono client faint">{{ log.client_ip }}</span>
@@ -154,6 +155,7 @@ async function copy(value: string) {
       <dl v-if="selected" class="props">
         <div><dt>时间</dt><dd class="num">{{ new Date(selected.recorded_at_ms).toLocaleString() }}</dd></div>
         <div><dt>路径</dt><dd class="mono">{{ selected.path }} <button type="button" class="copy" aria-label="复制路径" @click="copy(selected.path)"><Copy /></button></dd></div>
+        <div v-if="selected.share_username"><dt>用户</dt><dd>{{ selected.share_username }}</dd></div>
         <div><dt>站点</dt><dd>{{ selected.site_name }}</dd></div>
         <div><dt>类别</dt><dd>{{ CATEGORIES[selected.resource_category] || selected.resource_category }}</dd></div>
         <div><dt>状态码</dt><dd class="num" :class="tone(selected.status_code)">{{ selected.status_code }}</dd></div>
@@ -183,7 +185,7 @@ async function copy(value: string) {
 .meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--surface-2); font-size: 12.5px; }
 .meta :deep(.label) { font-size: 12.5px; color: var(--text-2); }
 .table { font-size: 13px; padding: 6px 10px 10px; }
-.row { display: grid; grid-template-columns: 110px 56px minmax(0, 1fr) 126px 84px 134px; align-items: center; gap: 14px; padding: 0 12px; }
+.row { display: grid; grid-template-columns: 110px 56px minmax(0, 1fr) 96px 116px 80px 126px; align-items: center; gap: 12px; padding: 0 12px; }
 .row.head { height: 36px; font-size: 12px; font-weight: 600; color: var(--text-3); }
 .row.item { height: 42px; border-radius: var(--radius-xs); cursor: pointer; outline: none; transition: background var(--dur) var(--ease); }
 .row.item:hover, .row.item:focus-visible, .row.item.active { background: var(--surface-2); }
@@ -192,7 +194,7 @@ async function copy(value: string) {
 .bad { color: var(--bad); }
 .req { display: flex; gap: 8px; min-width: 0; align-items: center; }
 .method { flex: 0 0 auto; color: var(--text-3); font-size: 11.5px; font-weight: 600; }
-.path, .site, .client { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path, .user, .site, .client { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .none { padding: 48px 0; text-align: center; color: var(--text-3); }
 .props { margin: 0; }
 .props div { display: flex; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
@@ -206,11 +208,12 @@ async function copy(value: string) {
   .toolbar { flex-direction: column; align-items: stretch; }
   .search { flex: 1 1 100%; width: auto; }
   .row.head { display: none; }
-  .row.item { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'code req time' 'site site site'; height: auto; gap: 2px 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); border-radius: 0; }
+  .row.item { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'code req time' 'user site site'; height: auto; gap: 2px 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); border-radius: 0; }
   .row.item > :nth-child(1) { grid-area: time; font-size: 12px; }
   .row.item > :nth-child(2) { grid-area: code; }
   .row.item > :nth-child(3) { grid-area: req; }
-  .row.item > :nth-child(4) { grid-area: site; font-size: 12px; color: var(--text-3); }
-  .row.item > :nth-child(5), .row.item > :nth-child(6) { display: none; }
+  .row.item > :nth-child(4) { grid-area: user; font-size: 12px; color: var(--text-2); }
+  .row.item > :nth-child(5) { grid-area: site; font-size: 12px; color: var(--text-3); }
+  .row.item > :nth-child(6), .row.item > :nth-child(7) { display: none; }
 }
 </style>

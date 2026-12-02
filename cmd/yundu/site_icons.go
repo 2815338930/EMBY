@@ -636,7 +636,7 @@ func (rt *shareUserRuntime) fetchSiteIconWithOutcome(
 	}
 	var loginStatus int
 	for _, cand := range cands {
-		token, uid, status, loginErr := inst.shareLogin(reqCtx, cand.username, cand.password, "yundu-icon-probe", "Yundu", "Yundu")
+		token, uid, status, loginErr := inst.shareLogin(reqCtx, cand.username, cand.password, "weizhou-icon-probe", "WeiZhou", "WeiZhou")
 		loginStatus = status
 		if token != "" && inst.shareLogout != nil {
 			defer func() {

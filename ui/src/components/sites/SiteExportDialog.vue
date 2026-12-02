@@ -30,7 +30,7 @@ async function download() {
     const blob = await sitesApi.export(format.value, format.value === 'client' ? mode.value : '', accounts.value, passwords.value && accounts.value)
     const link = document.createElement('a')
     link.href = URL.createObjectURL(blob)
-    link.download = `yundu-sites.${ext.value}`
+    link.download = `weizhou-sites.${ext.value}`
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
     emit('close')

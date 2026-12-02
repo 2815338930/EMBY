@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Plus, Search, Copy, Ticket, GripVertical } from '@lucide/vue'
+import { Plus, Search, Copy, Ticket, GripVertical, ShieldAlert } from '@lucide/vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiProgress from '@/components/ui/UiProgress.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -9,6 +9,7 @@ import ShareUserForm from '@/components/share/ShareUserForm.vue'
 import ShareUserDetail from '@/components/share/ShareUserDetail.vue'
 import ShareTextDialog from '@/components/share/ShareTextDialog.vue'
 import RedeemCodesPanel from '@/components/share/RedeemCodesPanel.vue'
+import ShareRiskDrawer from '@/components/share/ShareRiskDrawer.vue'
 import { danmakuApi, shareApi, sitesApi, type DanmakuSource, type ShareStatus, type ShareUser, type Site } from '@/api'
 import { usePointerSort } from '@/composables/usePointerSort'
 import { copyText, daysUntil, dateOnly, formatBytes, relativeTime } from '@/utils/format'
@@ -25,6 +26,7 @@ const loadError = ref('')
 const query = ref('')
 const filter = ref<'all' | ShareStatus>('all')
 const viewMode = ref<'users' | 'codes'>('users')
+const riskOpen = ref(false)
 
 const formOpen = ref(false)
 const editing = ref<ShareUser | null>(null)
@@ -220,6 +222,7 @@ const FILTERS: { key: 'all' | ShareStatus; label: string }[] = [
   <div>
     <PageHeader title="分享账号" description="给朋友发放登录账号，服务器会用你的源站账号代为登录。点击账号可拖拽调整首选 Emby 服。">
       <div class="head-acts">
+        <UiButton variant="secondary" @click="riskOpen = true"><ShieldAlert />防倒卖风控</UiButton>
         <UiButton :variant="viewMode === 'codes' ? 'primary' : 'secondary'" @click="viewMode = viewMode === 'codes' ? 'users' : 'codes'">
           <Ticket />{{ viewMode === 'codes' ? '返回账号列表' : '兑换码' }}
         </UiButton>
@@ -363,6 +366,7 @@ const FILTERS: { key: 'all' | ShareStatus; label: string }[] = [
     />
     <ShareUserForm :open="formOpen" :user="editing" :sites="sites" :danmaku-sources="danmakuSources" @close="formOpen = false" @saved="onSaved" />
     <ShareTextDialog :open="textOpen" :text="shareText" :created="justCreated" @close="textOpen = false" />
+    <ShareRiskDrawer :open="riskOpen" @close="riskOpen = false" />
   </div>
 </template>
 

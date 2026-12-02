@@ -232,7 +232,7 @@ const maxRequests = computed(() => Math.max(1, ...(insights.value?.hourly_reques
                   <RouterLink class="live-user" :to="{ path: '/share', query: { user: String(s.share_user_id) } }">
                     {{ s.username }}
                   </RouterLink>
-                  <span class="live-device">{{ s.device_name || '未知设备' }}</span>
+                  <span class="live-device">{{ [s.device_name || '未知设备', s.client].filter(Boolean).join(' · ') }}</span>
                 </div>
                 <div v-if="s.playing && (s.now_playing_title || s.now_playing_position_seconds != null)" class="live-media">
                   <span v-if="s.now_playing_title" class="live-media-title" :title="s.now_playing_title">{{ s.now_playing_title }}</span>
@@ -240,14 +240,30 @@ const maxRequests = computed(() => Math.max(1, ...(insights.value?.hourly_reques
                     {{ playbackTime(s.now_playing_position_seconds) }}{{ s.now_playing_duration_seconds ? ` / ${playbackTime(s.now_playing_duration_seconds)}` : '' }}
                   </span>
                 </div>
+                <div
+                  v-if="s.playing && s.now_playing_duration_seconds && s.now_playing_position_seconds != null"
+                  class="live-progress"
+                  :title="`${Math.min(100, Math.round((s.now_playing_position_seconds / s.now_playing_duration_seconds) * 100))}%`"
+                >
+                  <span :style="{ width: `${Math.min(100, Math.max(0, (s.now_playing_position_seconds / s.now_playing_duration_seconds) * 100))}%` }" />
+                </div>
                 <div class="live-tags">
                   <span v-if="s.draining" class="pill warn">观影后切换</span>
                   <span v-if="s.playing && s.now_playing_paused" class="pill warn">已暂停{{ s.node_name ? ` · ${s.node_name}` : '' }}</span>
                   <span v-else-if="s.playing && !s.draining" class="pill good">播放中{{ s.node_name ? ` · ${s.node_name}` : '' }}</span>
                   <span v-else-if="!s.playing && !s.draining && s.node_name" class="pill">{{ s.node_name }}</span>
                   <span class="faint live-meta" :title="s.client_ip">
-                    {{ [s.site_name, s.client_region || s.client_ip].filter(Boolean).join(' · ') }}
+                    {{ [s.site_name, s.client_region && s.client_ip ? `${s.client_region} (${s.client_ip})` : (s.client_region || s.client_ip)].filter(Boolean).join(' · ') }}
                   </span>
+                </div>
+                <div v-if="s.user_traffic_used != null || s.user_session_count" class="live-submeta faint num">
+                  <span v-if="s.user_traffic_used != null">
+                    流量 {{ formatBytes(s.user_traffic_used) }}{{ s.user_traffic_quota ? ` / ${formatBytes(s.user_traffic_quota)}` : '' }}
+                  </span>
+                  <span v-if="s.user_session_count">
+                    设备 {{ s.user_session_count }}{{ s.user_max_devices ? `/${s.user_max_devices}` : '' }}
+                  </span>
+                  <span v-if="s.speed_limit">限速 {{ s.speed_limit }} Mbps</span>
                 </div>
               </div>
               <div class="live-right">
@@ -545,8 +561,11 @@ h2 {
 .live-media { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 13px; }
 .live-media-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-media-time { flex-shrink: 0; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.live-progress { height: 3px; width: 100%; border-radius: 999px; background: var(--border); overflow: hidden; margin: 2px 0; }
+.live-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 300ms var(--ease); }
 .live-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .live-meta { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-submeta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; }
 .live-right { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .live-time { font-size: 11.5px; white-space: nowrap; }
 

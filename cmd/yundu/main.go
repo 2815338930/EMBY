@@ -35,7 +35,7 @@ const (
 var startTime = time.Now()
 
 // appVersion is overridable at build time via -ldflags "-X main.appVersion=vX.Y.Z".
-var appVersion = "v1.8.5"
+var appVersion = "v1.8.8"
 
 func main() {
 	if handled, err := runCommandLine(os.Args[1:], os.Stdin, os.Stdout); handled {
@@ -268,6 +268,14 @@ func main() {
 	mux.HandleFunc("/tg-miniapp/app.js", app.handleTelegramMiniAppScript)
 	mux.HandleFunc("/api/tg-miniapp/overview", cors(app.handleTelegramMiniAppOverview))
 	mux.HandleFunc("/api/tg-miniapp/site-toggle", cors(app.handleTelegramMiniAppSiteToggle))
+	mux.HandleFunc("/api/tg-miniapp/live-sessions", cors(app.tgMiniAppAuth(app.handleLiveSessions)))
+	mux.HandleFunc("/api/tg-miniapp/accounts", cors(app.tgMiniAppAuth(app.handleShareUsers)))
+	mux.HandleFunc("/api/tg-miniapp/accounts/", cors(app.tgMiniAppAuth(app.handleTelegramMiniAppShareUserByID)))
+	mux.HandleFunc("/api/tg-miniapp/logs", cors(app.tgMiniAppAuth(app.handleRequestLogs)))
+	mux.HandleFunc("/api/tg-miniapp/risk-events", cors(app.tgMiniAppAuth(app.handleShareRiskEvents)))
+	mux.HandleFunc("/api/tg-miniapp/risk-settings", cors(app.tgMiniAppAuth(app.handleShareRiskSettings)))
+	mux.HandleFunc("/api/share-risk/settings", cors(app.authMiddleware(app.handleShareRiskSettings)))
+	mux.HandleFunc("/api/share-risk/events", cors(app.authMiddleware(app.handleShareRiskEvents)))
 	mux.HandleFunc("/api/ingress-capabilities", cors(app.authMiddleware(app.handleIngressCapabilities)))
 	mux.HandleFunc("/api/panel-certificate", cors(app.authMiddleware(app.handlePanelCertificate)))
 	mux.HandleFunc("/api/system/update/check", cors(app.authMiddleware(app.handleSystemUpdateCheck)))
@@ -389,7 +397,7 @@ func main() {
 	}
 
 	log.Println("============================================================")
-	log.Printf("  Yundu (维昼) - Emby sharing and reverse proxy panel %s", appVersion)
+	log.Printf("  WeiZhou (维昼) - Emby sharing and reverse proxy panel %s", appVersion)
 	panelScheme := "http"
 	if panelTLSEnabled {
 		panelScheme = "https"
@@ -420,10 +428,10 @@ func main() {
 	restartRequested := false
 	select {
 	case <-sigCh:
-		log.Println("\nReceived shutdown signal, stopping Yundu...")
+		log.Println("\nReceived shutdown signal, stopping WeiZhou...")
 	case <-app.restartCh:
 		restartRequested = true
-		log.Println("\nPanel restart requested, stopping Yundu...")
+		log.Println("\nPanel restart requested, stopping WeiZhou...")
 	case err := <-serveErrors:
 		log.Fatalf("server failed: %v", err)
 	}
@@ -452,7 +460,7 @@ func main() {
 	pm.GracefulShutdown(finalProxyCtx)
 	finalProxyCancel()
 
-	log.Println("Yundu stopped cleanly")
+	log.Println("WeiZhou stopped cleanly")
 	if restartRequested {
 		db.Close()
 		os.Exit(75)

@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="web/static/favicon.svg" alt="维昼 Yundu" width="68" height="68" />
+<img src="web/static/logo.png" alt="维昼 WeiZhou" width="76" height="76" />
 
-# 维昼 · Weizhou
+# 维昼 · WeiZhou
 
 **单文件 Emby 多站点反代 & 主从机三网智能分流面板**
 
@@ -77,13 +77,13 @@
   - 每位用户拥有独立 `/dm/{id}/{token}` 链接，**实时联动账号生命周期**——未分配、账号过期、停用或流量耗尽立即返回 `403`，支持单用户一键重置凭证；
   - 分享用户自助页提供独立「弹幕服务」卡片、一键复制与 **SenPlayer / Forward / Hills / Yamby** 填写指引。
 
-### 3. 亲友分享账号 & Telegram Mini App 控制台
-- **Telegram Bot & Mini App 小程序**：内置 `/tg-miniapp` 移动端控制台（通过 Telegram `initData` HMAC-SHA256 严格鉴权），在 Telegram 内即可一键查看运行概览、活跃观影数、三网节点延迟以及启停站点；同时支持 Bot 对话管理与日报告警。
+### 3. 亲友分享账号、防倒卖风控 & Telegram Mini App 控制台
+- **Telegram Bot & Mini App 移动控制台**：内置 `/tg-miniapp` 移动端控制台（通过 Telegram `initData` HMAC-SHA256 严格鉴权），提供**概览/实时观影踢出、自助开号与账号管理、站点启停、防倒卖风控与实时日志**五大模块，在 Telegram 内即可完成日常运维与开号。
+- **防倒卖风控体系**：内置滑动时间窗风控引擎，实时统计单账号在设定窗口内的**不同 IP 数**与**跨地区/省份跳变数**，触发阈值自动记录风控事件并推送 Telegram 告警，可选**自动封禁账号并踢出在线会话**。
+- **全景实时观影 & 用户级请求日志**：后台「正在观影」面板实时展示媒体标题、播放进度条、客户端类型、IP 与归属地、已用流量与在线设备数；「请求日志」精确记录并支持按**具体分享账号**搜索与筛选。
 - **宝塔 / Nginx 反代自检与配置生成**：面板「设置 → 反代自检与配置」可实时检测真实 IP、可信代理命中与 `Range` 头透传状态，并一键复制防缓冲 Nginx 配置。
 - **专属固定入口 + 无感切服**：为朋友分配专属后缀（如 `https://emby.example.com/alice`），客户端只需填这一个地址；朋友登录网页拖拽即可切换 Emby 服，**正在看片时不会中断，关闭视频后自动生效**。
-- **精细配额与风控**：有效期（含续期）、流量额度与每月固定重置日、同时在线设备上限、全局限速、客户端黑/白名单（防下载器与刮削脚本）、单设备精确踢下线、过期/超额自动本地拉黑并向源站注销。
-- **兑换码 / 卡密自助**：支持批量生成**续期码**与**开号兑换码**，朋友在自助页自助续期或在登录页凭码注册并自动分配专属后缀。
-- **完善运维**：仪表盘实时观影监控、内置单线程回国测速、从机面板一键远程升级（SHA-256 校验原子替换）、Cloudflare 泛域名证书自动续期、加密备份/还原、手机端自适应 UI。
+- **精细配额与兑换码**：有效期（含续期）、流量额度与每月固定重置日、同时在线设备上限、全局限速、客户端黑/白名单、批量生成**续期码**与**开号兑换码**、加密备份/还原与手机端自适应 UI。
 
 ---
 
@@ -196,7 +196,7 @@ CGO_ENABLED=0 go build -trimpath -buildvcs=false -o yundu ./cmd/yundu
 
 ## 版本与开源致谢
 
-- 最新发布：`v1.8.5` · [完整更新记录](CHANGELOG.md) · [Releases](https://github.com/2815338930/EMBY/releases/tag/v1.8.5)
+- 最新发布：`v1.8.8` · [完整更新记录](CHANGELOG.md) · [Releases](https://github.com/2815338930/EMBY/releases/tag/v1.8.8)
 - **开源协议**：[MIT License](LICENSE)
 - **致谢上游**：维昼基于 [snnabb/Meridian](https://github.com/snnabb/Meridian) `v1.14.2`（MIT）二次开发，完整保留原作者版权声明；上游原始说明见 [docs/MERIDIAN-README.md](docs/MERIDIAN-README.md)。
 - **定位说明**：本项目面向个人多线路 Emby 体验优化与亲友小范围分享，请遵守所在地区法律法规及上游媒体服务器的使用条款。

@@ -304,6 +304,7 @@ type shareUserRuntime struct {
 	capabilities map[string]shareCapabilityOwner
 	loadError    error
 	accountRR    atomic.Uint64
+	risk         *shareRiskTracker
 }
 
 func newShareUserRuntime(db *DB, pm *ProxyManager) *shareUserRuntime {
@@ -322,6 +323,7 @@ func newShareUserRuntime(db *DB, pm *ProxyManager) *shareUserRuntime {
 		failures:      make(map[string]*shareLoginFailure),
 		revoking:      make(map[int64]bool),
 		handoffLocks:  make(map[string]*sync.Mutex),
+		risk:          newShareRiskTracker(),
 	}
 	if db != nil {
 		if err := rt.reload(); err != nil {
@@ -1478,6 +1480,9 @@ func (rt *shareUserRuntime) intercept(w http.ResponseWriter, r *http.Request, si
 			}
 			rt.mu.Unlock()
 		}
+		if state != nil {
+			rt.recordUserIPRisk(entry.userID, state.username, clientIP, now)
+		}
 		if report, ok := readPlaybackTitleReport(r); ok {
 			report.at = now
 			r = r.WithContext(context.WithValue(r.Context(), playbackTitleReportKey{}, report))
@@ -2091,6 +2096,11 @@ type liveShareSessionView struct {
 	NowPlayingPositionSeconds *int64 `json:"now_playing_position_seconds,omitempty"`
 	NowPlayingDurationSeconds int64  `json:"now_playing_duration_seconds,omitempty"`
 	NowPlayingPaused          *bool  `json:"now_playing_paused,omitempty"`
+	UserTrafficUsed           int64  `json:"user_traffic_used,omitempty"`
+	UserTrafficQuota          int64  `json:"user_traffic_quota,omitempty"`
+	UserSessionCount          int    `json:"user_session_count,omitempty"`
+	UserMaxDevices            int    `json:"user_max_devices,omitempty"`
+	SpeedLimit                int    `json:"speed_limit,omitempty"`
 	Draining     bool   `json:"draining,omitempty"`
 	LastSeenAt   string `json:"last_seen_at"`
 }
@@ -2227,7 +2237,22 @@ func (rt *shareUserRuntime) listAllLiveSessions() ([]liveShareSessionView, error
 	masterName := rt.masterNodeName()
 	now := time.Now()
 	rt.mu.RLock()
+	userSessions := make(map[int64]int)
+	for _, entry := range rt.sessions {
+		if entry.userID > 0 {
+			userSessions[entry.userID]++
+		}
+	}
 	for i := range result {
+		if user := rt.users[result[i].ShareUserID]; user != nil {
+			result[i].UserTrafficUsed = user.persistedUsed + user.pending.Load()
+			result[i].UserTrafficQuota = user.quota
+			result[i].UserMaxDevices = user.maxDevices
+			result[i].SpeedLimit = user.speedLimit
+		}
+		if cnt := userSessions[result[i].ShareUserID]; cnt > 0 {
+			result[i].UserSessionCount = cnt
+		}
 		if entry, ok := rt.sessions[result[i].SessionID]; ok {
 			if entry.clientIP != "" {
 				result[i].ClientIP = entry.clientIP
@@ -2542,8 +2567,8 @@ func newShareLogoutFunc(transport http.RoundTripper, target *url.URL, policy UAH
 		request.Header.Set("X-Emby-Token", token)
 		authVersion := quoteEmbyAuthValue(clientHdrs.ClientVersion, "4.8.10")
 		identity, strict := ctx.Value(edgeOrderStrictLogout{}).(edgeOrderLogoutIdentity)
-		client := quoteEmbyAuthValue(identity.client, "Yundu")
-		device := quoteEmbyAuthValue(identity.device, "Yundu")
+		client := quoteEmbyAuthValue(identity.client, "WeiZhou")
+		device := quoteEmbyAuthValue(identity.device, "WeiZhou")
 		deviceIDFallback := "yundu-share"
 		if strict {
 			deviceIDFallback = "yundu-share-handoff"
