@@ -68,7 +68,8 @@
 
 ### 2. 严格源站保护 & 弹幕服务反代
 - **纯净回源 & 站点级出口代理（防上游拦截反代）**：支持按站点开启**纯净回源**（剥离 `X-Forwarded-*` / `Via` 等代理头并重写 `Origin`/`Referer` 为上游同源）以及配置**站点级出口代理**（`http` / `https` / `socks5` / `socks5h`）。
-- **禁止源站转码（保护源站 CPU）**：支持按站点开启**禁止转码**，自动移除 `PlaybackInfo` 中的转码地址并拦截 `/hls1/`、`master.m3u8` 等转码请求，强制客户端直连播放。
+- **禁止源站转码与下载（保护源站 CPU / 带宽）**：支持按站点开启**禁止转码**（移除 `PlaybackInfo` 转码地址并拦截 `/hls1/`、`master.m3u8`）与**禁止下载原片**（拦截 `/Items/.../Download` 及 `download=true`），强制客户端直连播放。
+- **Strm / 网盘 302 直链改写**：支持按站点配置多行 `源路径前缀 => 目标直链前缀` 规则，命中 `PlaybackInfo` 中的 `MediaSources.Path` 时自动改写为 `DirectStreamUrl` 并开启直连播放。
 - **同源单 IP 全链路模式**：针对限制多 IP / 跨区登录的严格 Emby 站，可将站点设为「同源单 IP 全链路」——登录、API、WebSocket、视频播放与注销全程经同一从机加密隧道（`/_yundu/egress` AES-256-GCM）出站，从机离线时 **Fail-Closed** 拒绝回落，绝不泄露主机 IP。
 - **多源站账号负载均衡与故障切换**：同一站点保存多个源站号时，自动选择活跃会话最少的账号代登，遇 `401 / 403 / 429` 自动切换备用号。
 - **专属弹幕服务**：
@@ -78,11 +79,11 @@
   - 分享用户自助页提供独立「弹幕服务」卡片、一键复制与 **SenPlayer / Forward / Hills / Yamby** 填写指引。
 
 ### 3. 亲友分享账号、防倒卖风控 & Telegram Mini App 控制台
-- **Telegram Bot & Mini App 移动控制台**：内置 `/tg-miniapp` 移动端控制台（通过 Telegram `initData` HMAC-SHA256 严格鉴权），提供**概览/实时观影踢出、自助开号与账号管理、站点启停、防倒卖风控与实时日志**五大模块，在 Telegram 内即可完成日常运维与开号。
+- **Telegram Bot、Mini App 与 Emby 入库 Webhook**：内置 `/tg-miniapp` 移动端控制台（通过 Telegram `initData` HMAC-SHA256 严格鉴权），提供**概览/实时观影踢出、自助开号与账号管理、站点启停、防倒卖风控与实时日志**五大模块；同时提供 `/api/webhook/emby` 接收地址，支持将 Emby `library.new` 新片入库与 `playback.start` 播放事件实时推送到 Telegram。
 - **防倒卖风控体系**：内置滑动时间窗风控引擎，实时统计单账号在设定窗口内的**不同 IP 数**与**跨地区/省份跳变数**，触发阈值自动记录风控事件并推送 Telegram 告警，可选**自动封禁账号并踢出在线会话**。
 - **全景实时观影 & 用户级请求日志**：后台「正在观影」面板实时展示媒体标题、播放进度条、客户端类型、IP 与归属地、已用流量与在线设备数；「请求日志」精确记录并支持按**具体分享账号**搜索与筛选。
 - **宝塔 / Nginx 反代自检与配置生成**：面板「设置 → 反代自检与配置」可实时检测真实 IP、可信代理命中与 `Range` 头透传状态，并一键复制防缓冲 Nginx 配置。
-- **专属固定入口 + 无感切服**：为朋友分配专属后缀（如 `https://emby.example.com/alice`），客户端只需填这一个地址；朋友登录网页拖拽即可切换 Emby 服，**正在看片时不会中断，关闭视频后自动生效**。
+- **专属固定入口 + 无感切服 + 分用户隐藏媒体库**：为朋友分配专属后缀（如 `https://emby.example.com/alice`），客户端只需填这一个地址；朋友登录网页拖拽即可切换 Emby 服（**正在看片时不会中断，关闭视频后自动生效**）；支持按分享账号隐藏指定媒体库（在代理 `/Users/{id}/Views` 时实时过滤）。
 - **精细配额与兑换码**：有效期（含续期）、流量额度与每月固定重置日、同时在线设备上限、全局限速、客户端黑/白名单、批量生成**续期码**与**开号兑换码**、加密备份/还原与手机端自适应 UI。
 
 ---
@@ -128,7 +129,7 @@ docker compose logs --tail 50 weizhou
 ```yaml
 services:
   weizhou:
-    image: ghcr.io/2815338930/yundu:latest
+    image: ghcr.io/2815338930/weizhou:latest
     container_name: weizhou
     restart: unless-stopped
     ports:
