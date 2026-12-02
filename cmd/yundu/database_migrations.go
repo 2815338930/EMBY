@@ -120,6 +120,7 @@ func (d *DB) migrateOnce() error {
 		outbound_proxy_url TEXT NOT NULL DEFAULT '',
 		block_transcode INTEGER NOT NULL DEFAULT 0,
 		block_download INTEGER NOT NULL DEFAULT 0,
+		strm_redirect_rules TEXT NOT NULL DEFAULT '',
 		enabled INTEGER DEFAULT 1,
 		traffic_quota BIGINT DEFAULT 0,
 		traffic_used BIGINT DEFAULT 0,
@@ -377,6 +378,7 @@ func (d *DB) migrateOnce() error {
 		{"outbound_proxy_url", "ALTER TABLE sites ADD COLUMN outbound_proxy_url TEXT NOT NULL DEFAULT ''"},
 		{"block_transcode", "ALTER TABLE sites ADD COLUMN block_transcode INTEGER NOT NULL DEFAULT 0"},
 		{"block_download", "ALTER TABLE sites ADD COLUMN block_download INTEGER NOT NULL DEFAULT 0"},
+		{"strm_redirect_rules", "ALTER TABLE sites ADD COLUMN strm_redirect_rules TEXT NOT NULL DEFAULT ''"},
 	} {
 		exists, err := sqliteColumnExists(ctx, conn, migration.column)
 		if err != nil {
@@ -588,6 +590,9 @@ func (d *DB) migrateOnce() error {
 		return err
 	}
 	if err := ensureShareRiskSchema(ctx, conn); err != nil {
+		return err
+	}
+	if err := ensureWebhookSchema(ctx, conn); err != nil {
 		return err
 	}
 

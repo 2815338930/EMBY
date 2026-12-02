@@ -25,6 +25,7 @@ export interface Site {
   outbound_proxy_url?: string
   block_transcode?: boolean
   block_download?: boolean
+  strm_redirect_rules?: string
   [key: string]: unknown
 }
 
@@ -175,6 +176,7 @@ export interface ShareUser {
   route_prefix?: string
   route_url?: string
   note: string
+  hidden_libraries?: string
   enabled: boolean
   expires_at: string
   traffic_quota: number
@@ -204,6 +206,7 @@ export interface ShareUserInput {
   password: string
   route_prefix: string
   note: string
+  hidden_libraries?: string
   enabled: boolean
   expires_at: string
   traffic_quota: number

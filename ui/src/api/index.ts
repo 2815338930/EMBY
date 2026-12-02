@@ -212,6 +212,20 @@ export const shareRiskApi = {
   clearEvents: () => api.del<unknown>('/api/share-risk/events'),
 }
 
+export interface EmbyWebhookSettings {
+  enabled: boolean
+  token: string
+  notify_library_new: boolean
+  notify_playback_start: boolean
+}
+
+export const webhookApi = {
+  getSettings: () => api.get<EmbyWebhookSettings>('/api/webhook/settings'),
+  saveSettings: (data: EmbyWebhookSettings) => api.put<EmbyWebhookSettings>('/api/webhook/settings', data),
+  rotateToken: () => api.post<EmbyWebhookSettings>('/api/webhook/rotate'),
+  test: () => api.post<{ sent: boolean }>('/api/webhook/test'),
+}
+
 export const dashboardApi = {
   snapshot: () => api.get<TrafficSnapshot>('/api/dashboard'),
   insights: () => api.get<DashboardInsights>('/api/dashboard-insights'),
@@ -356,6 +370,7 @@ export function shareUserToInput(user: ShareUser, patch: Partial<ShareUserInput>
     password: '',
     route_prefix: user.route_prefix || '',
     note: user.note || '',
+    hidden_libraries: user.hidden_libraries || '',
     enabled: user.enabled,
     expires_at: user.expires_at || '',
     traffic_quota: user.traffic_quota || 0,

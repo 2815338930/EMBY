@@ -117,6 +117,7 @@ func (a *App) handleSites(w http.ResponseWriter, r *http.Request) {
 			OutboundProxyURL           string                `json:"outbound_proxy_url"`
 			BlockTranscode             bool                  `json:"block_transcode"`
 			BlockDownload              bool                  `json:"block_download"`
+			StrmRedirectRules          string                `json:"strm_redirect_rules"`
 			Quota                      int64                 `json:"traffic_quota"`
 			SpeedLimit                 int                   `json:"speed_limit"`
 		}
@@ -376,6 +377,7 @@ func (a *App) handleSites(w http.ResponseWriter, r *http.Request) {
 			OutboundProxyURL:              normalizedOutboundProxy,
 			BlockTranscode:                req.BlockTranscode,
 			BlockDownload:                 req.BlockDownload,
+			StrmRedirectRules:             strings.TrimSpace(req.StrmRedirectRules),
 			TrafficQuota:                  req.Quota,
 			SpeedLimit:                    req.SpeedLimit,
 		}
@@ -642,6 +644,7 @@ func (a *App) handleSiteByID(w http.ResponseWriter, r *http.Request) {
 			OutboundProxyURL           *string                `json:"outbound_proxy_url"`
 			BlockTranscode             *bool                  `json:"block_transcode"`
 			BlockDownload              *bool                  `json:"block_download"`
+			StrmRedirectRules          *string                `json:"strm_redirect_rules"`
 			Quota                      *int64                 `json:"traffic_quota"`
 			SpeedLimit                 *int                   `json:"speed_limit"`
 		}
@@ -981,6 +984,9 @@ func (a *App) handleSiteByID(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.BlockDownload != nil {
 			candidate.BlockDownload = *req.BlockDownload
+		}
+		if req.StrmRedirectRules != nil {
+			candidate.StrmRedirectRules = strings.TrimSpace(*req.StrmRedirectRules)
 		}
 		if err := normalizeAssetCacheConfig(&candidate); err != nil {
 			a.jsonErr(w, http.StatusBadRequest, err.Error())

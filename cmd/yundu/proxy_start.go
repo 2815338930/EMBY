@@ -214,8 +214,14 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			if site.CleanOrigin {
 				applyCleanOriginHeaders(proxyReq.Out.Header, upstream)
 			}
-			if site.BlockTranscode && proxyReq.In.URL != nil && isPlaybackInfoRequest(proxyReq.In.URL.Path) {
-				proxyReq.Out.Header.Set("Accept-Encoding", "identity")
+			if proxyReq.In.URL != nil {
+				if (site.BlockTranscode || strings.TrimSpace(site.StrmRedirectRules) != "") && isPlaybackInfoRequest(proxyReq.In.URL.Path) {
+					proxyReq.Out.Header.Set("Accept-Encoding", "identity")
+				} else if isEmbyLibraryViewsRequest(proxyReq.In.URL.Path) {
+					if hidden, _ := proxyReq.In.Context().Value(hiddenLibrariesContextKey{}).(map[string]struct{}); len(hidden) > 0 {
+						proxyReq.Out.Header.Set("Accept-Encoding", "identity")
+					}
+				}
 			}
 			// Backup lines apply to the configured main upstream, including proxied
 			// playback reads and replayable PlaybackInfo requests. Separate playback
@@ -300,6 +306,20 @@ func (pm *ProxyManager) StartSite(site Site) error {
 				if err := stripTranscodingFromPlaybackInfoResponse(resp); err != nil {
 					rollbackDynamicResponseAuthorities(resp)
 					return err
+				}
+			}
+			if strings.TrimSpace(site.StrmRedirectRules) != "" {
+				if err := rewriteStrmPlaybackInfoResponse(resp, site.StrmRedirectRules); err != nil {
+					rollbackDynamicResponseAuthorities(resp)
+					return err
+				}
+			}
+			if resp.Request != nil {
+				if hidden, _ := resp.Request.Context().Value(hiddenLibrariesContextKey{}).(map[string]struct{}); len(hidden) > 0 {
+					if err := filterHiddenLibrariesFromResponse(resp, hidden); err != nil {
+						rollbackDynamicResponseAuthorities(resp)
+						return err
+					}
 				}
 			}
 			if err := rewriteSiteStructuredResponse(resp, site.MainVideoStreamMode == mainVideoStreamModeDirect, dynamicIssuer, dynamicResponse || rewriteRelative, expectedSource); err != nil {
@@ -478,6 +498,11 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			r, shareLogin, shareUser, shareSessionHash, finishShareActivity, handled = pm.shares.intercept(w, r, site, requestLogEntry.ClientIP)
 			if handled {
 				return
+			}
+			if shareUser != nil {
+				if hidden := shareUser.hiddenLibrariesSet(); len(hidden) > 0 {
+					r = r.WithContext(context.WithValue(r.Context(), hiddenLibrariesContextKey{}, hidden))
+				}
 			}
 			defer func() {
 				finishShareActivity()

@@ -103,6 +103,7 @@ func ensureShareUserSchema(ctx context.Context, conn *sql.Conn) error {
 		{"share_users", "danmaku_token", "ALTER TABLE share_users ADD COLUMN danmaku_token TEXT NOT NULL DEFAULT ''"},
 		{"share_users", "speed_limit", "ALTER TABLE share_users ADD COLUMN speed_limit INTEGER NOT NULL DEFAULT 0"},
 		{"share_users", "route_prefix", "ALTER TABLE share_users ADD COLUMN route_prefix TEXT NOT NULL DEFAULT ''"},
+		{"share_users", "hidden_libraries", "ALTER TABLE share_users ADD COLUMN hidden_libraries TEXT NOT NULL DEFAULT ''"},
 		{"share_users", "sort_order", "ALTER TABLE share_users ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"},
 		{"share_user_sites", "sort_order", "ALTER TABLE share_user_sites ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"},
 		{"share_user_sessions", "device_id", "ALTER TABLE share_user_sessions ADD COLUMN device_id TEXT NOT NULL DEFAULT ''"},
@@ -261,11 +262,19 @@ type shareUserState struct {
 	limiter              *shareRateLimiter // nil when unlimited
 	resetDay             int
 	resetPeriod          string
+	hiddenLibraries      map[string]struct{}
 	siteOrder            []int64         // ordered site IDs (first enabled = active site)
 	sites                map[int64]int64 // site ID -> preferred site_account ID (0 = first usable)
 	switchEpoch          uint32          // rotates on primary site change so clients clear stale local favorite cache
 
 	pending atomic.Int64 // bytes metered but not yet written to share_users.traffic_used
+}
+
+func (s *shareUserState) hiddenLibrariesSet() map[string]struct{} {
+	if s == nil || len(s.hiddenLibraries) == 0 {
+		return nil
+	}
+	return s.hiddenLibraries
 }
 
 type shareLoginFailure struct {
@@ -373,9 +382,9 @@ func (rt *shareUserRuntime) reload() error {
 		lastWatchedMS                            int64
 		maxDevices, maxConcurrentStreams, resetDay int
 		speedLimit                               int
-		resetPeriod                              string
+		resetPeriod, hiddenLibraries             string
 	}
-	rows, err := rt.db.db.Query(`SELECT id, username, password_hash, route_prefix, enabled, expires_at, traffic_quota, traffic_used, max_devices, max_concurrent_streams, traffic_reset_day, traffic_reset_period, speed_limit, last_watched_at_ms FROM share_users`)
+	rows, err := rt.db.db.Query(`SELECT id, username, password_hash, route_prefix, enabled, expires_at, traffic_quota, traffic_used, max_devices, max_concurrent_streams, traffic_reset_day, traffic_reset_period, speed_limit, last_watched_at_ms, hidden_libraries FROM share_users`)
 	if err != nil {
 		return err
 	}
@@ -383,7 +392,7 @@ func (rt *shareUserRuntime) reload() error {
 	for rows.Next() {
 		var item row
 		var enabled int
-		if err := rows.Scan(&item.id, &item.username, &item.hash, &item.routePrefix, &enabled, &item.expires, &item.quota, &item.used, &item.maxDevices, &item.maxConcurrentStreams, &item.resetDay, &item.resetPeriod, &item.speedLimit, &item.lastWatchedMS); err != nil {
+		if err := rows.Scan(&item.id, &item.username, &item.hash, &item.routePrefix, &enabled, &item.expires, &item.quota, &item.used, &item.maxDevices, &item.maxConcurrentStreams, &item.resetDay, &item.resetPeriod, &item.speedLimit, &item.lastWatchedMS, &item.hiddenLibraries); err != nil {
 			rows.Close()
 			return err
 		}
@@ -521,6 +530,7 @@ func (rt *shareUserRuntime) reload() error {
 		}
 		state.resetDay = item.resetDay
 		state.resetPeriod = item.resetPeriod
+		state.hiddenLibraries = parseHiddenLibrariesSet(item.hiddenLibraries)
 		state.siteOrder = siteOrders[item.id]
 		if len(state.siteOrder) > 0 && prevFirstSite > 0 && state.siteOrder[0] != prevFirstSite {
 			state.switchEpoch = nextInPlayerSwitchEpoch(state.switchEpoch)

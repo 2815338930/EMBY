@@ -360,6 +360,7 @@ async function saveSites() {
             </div>
           </dd>
         </div>
+        <div v-if="detail.hidden_libraries"><dt>隐藏媒体库</dt><dd>{{ detail.hidden_libraries }}</dd></div>
         <div v-if="detail.note"><dt>备注信息</dt><dd>{{ detail.note }}</dd></div>
       </dl>
 

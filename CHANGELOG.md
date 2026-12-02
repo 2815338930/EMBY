@@ -1,5 +1,11 @@
 # 更新记录
 
+## v1.8.11
+
+- **分用户媒体库隐藏（`hidden_libraries`）**：支持在分享账号配置中按名称或 ID 隐藏指定 Emby 媒体库（逗号分隔），在代理 `/Users/{id}/Views` 时实时过滤并同步更新 `TotalRecordCount`。
+- **Strm / 网盘 302 直链改写（`strm_redirect_rules`）**：支持在站点高级设置中配置多行 `源路径前缀 => 目标直链前缀` 规则，命中 `PlaybackInfo` 的 `MediaSources.Path` 时自动改写为 `DirectStreamUrl` 并启用直连播放。
+- **Emby 入库通知 Webhook（`/api/webhook/emby`）**：在「设置 → 入库通知 Webhook」提供专属接收地址、密钥轮换与测试推送，支持接收 Emby `library.new` / `playback.start`（JSON 与 multipart）并格式化推送至 Telegram。
+
 ## v1.8.10
 
 - **仪表盘「正在观影」卡片重构**：采用更清晰的上下分层卡片排版，右上角对齐时间与断开按钮，媒体标题与进度条独立成块，底部标签展示完整归属地与 IP（不再截断）及流量/设备摘要。

@@ -32,6 +32,7 @@ type ShareUser struct {
 	RoutePrefix      string               `json:"route_prefix"`
 	RouteURL         string               `json:"route_url,omitempty"`
 	Note             string               `json:"note"`
+	HiddenLibraries  string               `json:"hidden_libraries"`
 	Enabled          bool                 `json:"enabled"`
 	ExpiresAt        string               `json:"expires_at"`
 	TrafficQuota     int64                `json:"traffic_quota"`
@@ -66,6 +67,7 @@ type ShareUserInput struct {
 	Password     string               `json:"password"` // #nosec G117 -- request-only credential DTO.
 	RoutePrefix  string               `json:"route_prefix"`
 	Note         string               `json:"note"`
+	HiddenLibraries string            `json:"hidden_libraries"`
 	Enabled      *bool                `json:"enabled"`
 	ExpiresAt    string               `json:"expires_at"`
 	TrafficQuota         int64                `json:"traffic_quota"`
@@ -92,8 +94,8 @@ func (d *DB) getShareUser(id int64) (*storedShareUser, error) {
 func (d *DB) getShareUserWhere(where string, arg any) (*storedShareUser, error) {
 	var item storedShareUser
 	var enabled int
-	err := d.db.QueryRow(`SELECT id, username, password_ciphertext, route_prefix, note, enabled, expires_at, traffic_quota, traffic_used, max_devices, max_concurrent_streams, traffic_reset_day, speed_limit, portal_token, danmaku_token, COALESCE(created_at, ''), COALESCE(updated_at, ''), last_watched_at_ms FROM share_users WHERE `+where, arg).
-		Scan(&item.ID, &item.Username, &item.passwordCiphertext, &item.RoutePrefix, &item.Note, &enabled, &item.ExpiresAt, &item.TrafficQuota, &item.TrafficUsed, &item.MaxDevices, &item.MaxConcurrentStreams, &item.ResetDay, &item.SpeedLimit, &item.portalToken, &item.danmakuToken, &item.CreatedAt, &item.UpdatedAt, &item.lastWatchedMS)
+	err := d.db.QueryRow(`SELECT id, username, password_ciphertext, route_prefix, note, hidden_libraries, enabled, expires_at, traffic_quota, traffic_used, max_devices, max_concurrent_streams, traffic_reset_day, speed_limit, portal_token, danmaku_token, COALESCE(created_at, ''), COALESCE(updated_at, ''), last_watched_at_ms FROM share_users WHERE `+where, arg).
+		Scan(&item.ID, &item.Username, &item.passwordCiphertext, &item.RoutePrefix, &item.Note, &item.HiddenLibraries, &enabled, &item.ExpiresAt, &item.TrafficQuota, &item.TrafficUsed, &item.MaxDevices, &item.MaxConcurrentStreams, &item.ResetDay, &item.SpeedLimit, &item.portalToken, &item.danmakuToken, &item.CreatedAt, &item.UpdatedAt, &item.lastWatchedMS)
 	if err != nil {
 		return nil, err
 	}
@@ -311,8 +313,8 @@ func (a *App) saveShareUser(id int64, input ShareUserInput) (int64, error) {
 		}
 		var maxOrder int
 		_ = tx.QueryRow(`SELECT COALESCE(MAX(sort_order), 0) FROM share_users`).Scan(&maxOrder)
-		result, err := tx.Exec(`INSERT INTO share_users(username, password_hash, password_ciphertext, route_prefix, note, enabled, expires_at, traffic_quota, max_devices, max_concurrent_streams, speed_limit, traffic_reset_day, traffic_reset_period, portal_token, danmaku_token, sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			input.Username, string(hash), cipher, input.RoutePrefix, input.Note, sqliteBool(enabled), input.ExpiresAt, input.TrafficQuota, input.MaxDevices, input.MaxConcurrentStreams, input.SpeedLimit, input.ResetDay, resetPeriod, portalToken, danmakuToken, maxOrder+1)
+		result, err := tx.Exec(`INSERT INTO share_users(username, password_hash, password_ciphertext, route_prefix, note, hidden_libraries, enabled, expires_at, traffic_quota, max_devices, max_concurrent_streams, speed_limit, traffic_reset_day, traffic_reset_period, portal_token, danmaku_token, sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			input.Username, string(hash), cipher, input.RoutePrefix, input.Note, strings.TrimSpace(input.HiddenLibraries), sqliteBool(enabled), input.ExpiresAt, input.TrafficQuota, input.MaxDevices, input.MaxConcurrentStreams, input.SpeedLimit, input.ResetDay, resetPeriod, portalToken, danmakuToken, maxOrder+1)
 		if err != nil {
 			if isSQLiteUniqueConstraintError(err) {
 				if strings.Contains(err.Error(), "route_prefix") {
@@ -334,8 +336,8 @@ func (a *App) saveShareUser(id int64, input ShareUserInput) (int64, error) {
 			}
 			enabled = current != 0
 		}
-		result, err := tx.Exec(`UPDATE share_users SET username=?, route_prefix=?, note=?, enabled=?, expires_at=?, traffic_quota=?, max_devices=?, max_concurrent_streams=?, speed_limit=?, traffic_reset_period=CASE WHEN traffic_reset_day<>? THEN ? ELSE traffic_reset_period END, traffic_reset_day=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-			input.Username, input.RoutePrefix, input.Note, sqliteBool(enabled), input.ExpiresAt, input.TrafficQuota, input.MaxDevices, input.MaxConcurrentStreams, input.SpeedLimit, input.ResetDay, resetPeriod, input.ResetDay, id)
+		result, err := tx.Exec(`UPDATE share_users SET username=?, route_prefix=?, note=?, hidden_libraries=?, enabled=?, expires_at=?, traffic_quota=?, max_devices=?, max_concurrent_streams=?, speed_limit=?, traffic_reset_period=CASE WHEN traffic_reset_day<>? THEN ? ELSE traffic_reset_period END, traffic_reset_day=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+			input.Username, input.RoutePrefix, input.Note, strings.TrimSpace(input.HiddenLibraries), sqliteBool(enabled), input.ExpiresAt, input.TrafficQuota, input.MaxDevices, input.MaxConcurrentStreams, input.SpeedLimit, input.ResetDay, resetPeriod, input.ResetDay, id)
 		if err != nil {
 			if isSQLiteUniqueConstraintError(err) {
 				if strings.Contains(err.Error(), "route_prefix") {

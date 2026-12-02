@@ -216,6 +216,199 @@ func stripTranscodingFromPlaybackInfoResponse(resp *http.Response) error {
 	return nil
 }
 
+type hiddenLibrariesContextKey struct{}
+
+func isEmbyLibraryViewsRequest(rawPath string) bool {
+	p := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(rawPath), "/"))
+	p = strings.TrimPrefix(p, "/emby")
+	return strings.HasPrefix(p, "/users/") && strings.HasSuffix(p, "/views")
+}
+
+func parseHiddenLibrariesSet(raw string) map[string]struct{} {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	out := make(map[string]struct{})
+	for _, part := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '，' || r == '\n' || r == ';'
+	}) {
+		v := strings.ToLower(strings.TrimSpace(part))
+		if v != "" {
+			out[v] = struct{}{}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func filterHiddenLibrariesFromResponse(resp *http.Response, hidden map[string]struct{}) error {
+	if len(hidden) == 0 || resp == nil || resp.Body == nil || resp.Request == nil || resp.Request.URL == nil {
+		return nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || !isEmbyLibraryViewsRequest(resp.Request.URL.Path) {
+		return nil
+	}
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	if ct != "" && !strings.Contains(ct, "json") {
+		return nil
+	}
+	if enc := strings.TrimSpace(strings.ToLower(resp.Header.Get("Content-Encoding"))); enc != "" && enc != "identity" {
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
+	rawItems, ok := payload["Items"].([]any)
+	if !ok {
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
+	filtered := make([]any, 0, len(rawItems))
+	for _, it := range rawItems {
+		m, ok := it.(map[string]any)
+		if !ok {
+			filtered = append(filtered, it)
+			continue
+		}
+		name, _ := m["Name"].(string)
+		id, _ := m["Id"].(string)
+		if _, matchName := hidden[strings.ToLower(strings.TrimSpace(name))]; matchName {
+			continue
+		}
+		if _, matchID := hidden[strings.ToLower(strings.TrimSpace(id))]; matchID {
+			continue
+		}
+		filtered = append(filtered, it)
+	}
+	if len(filtered) == len(rawItems) {
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
+	payload["Items"] = filtered
+	if _, hasTotal := payload["TotalRecordCount"]; hasTotal {
+		payload["TotalRecordCount"] = len(filtered)
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(encoded))
+	resp.ContentLength = int64(len(encoded))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(encoded)))
+	resp.Header.Del("Content-Encoding")
+	return nil
+}
+
+type strmRedirectRule struct {
+	Prefix string
+	Target string
+}
+
+func parseStrmRedirectRules(raw string) []strmRedirectRule {
+	var rules []strmRedirectRule
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.SplitN(line, "=>", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		prefix := strings.TrimSpace(parts[0])
+		target := strings.TrimSpace(parts[1])
+		if prefix == "" || target == "" {
+			continue
+		}
+		if !strings.HasPrefix(strings.ToLower(target), "http://") && !strings.HasPrefix(strings.ToLower(target), "https://") {
+			continue
+		}
+		rules = append(rules, strmRedirectRule{Prefix: prefix, Target: target})
+	}
+	return rules
+}
+
+func rewriteStrmPlaybackInfoResponse(resp *http.Response, rawRules string) error {
+	rules := parseStrmRedirectRules(rawRules)
+	if len(rules) == 0 || resp == nil || resp.Body == nil || resp.Request == nil || resp.Request.URL == nil {
+		return nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || !isPlaybackInfoRequest(resp.Request.URL.Path) {
+		return nil
+	}
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	if ct != "" && !strings.Contains(ct, "json") {
+		return nil
+	}
+	if enc := strings.TrimSpace(strings.ToLower(resp.Header.Get("Content-Encoding"))); enc != "" && enc != "identity" {
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
+	rawSources, ok := payload["MediaSources"].([]any)
+	if !ok {
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
+	modified := false
+	for _, item := range rawSources {
+		src, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		pathStr, _ := src["Path"].(string)
+		if pathStr == "" {
+			continue
+		}
+		for _, rule := range rules {
+			if strings.HasPrefix(pathStr, rule.Prefix) {
+				rest := strings.TrimPrefix(pathStr, rule.Prefix)
+				newURL := strings.TrimRight(rule.Target, "/") + "/" + strings.TrimLeft(rest, "/")
+				src["DirectStreamUrl"] = newURL
+				src["SupportsDirectStream"] = true
+				src["SupportsDirectPlay"] = true
+				modified = true
+				break
+			}
+		}
+	}
+	if !modified {
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(encoded))
+	resp.ContentLength = int64(len(encoded))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(encoded)))
+	resp.Header.Del("Content-Encoding")
+	return nil
+}
+
 func (a *App) handleReverseProxyCheck(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		a.jsonErr(w, http.StatusMethodNotAllowed, "method not allowed")

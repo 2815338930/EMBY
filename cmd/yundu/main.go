@@ -35,7 +35,7 @@ const (
 var startTime = time.Now()
 
 // appVersion is overridable at build time via -ldflags "-X main.appVersion=vX.Y.Z".
-var appVersion = "v1.8.10"
+var appVersion = "v1.8.11"
 
 func main() {
 	if handled, err := runCommandLine(os.Args[1:], os.Stdin, os.Stdout); handled {
@@ -276,6 +276,10 @@ func main() {
 	mux.HandleFunc("/api/tg-miniapp/risk-settings", cors(app.tgMiniAppAuth(app.handleShareRiskSettings)))
 	mux.HandleFunc("/api/share-risk/settings", cors(app.authMiddleware(app.handleShareRiskSettings)))
 	mux.HandleFunc("/api/share-risk/events", cors(app.authMiddleware(app.handleShareRiskEvents)))
+	mux.HandleFunc("/api/webhook/settings", cors(app.authMiddleware(app.handleWebhookSettings)))
+	mux.HandleFunc("/api/webhook/rotate", cors(app.authMiddleware(app.handleWebhookRotateToken)))
+	mux.HandleFunc("/api/webhook/test", cors(app.authMiddleware(app.handleWebhookTest)))
+	mux.HandleFunc("/api/webhook/emby", app.handleEmbyWebhookIngest)
 	mux.HandleFunc("/api/ingress-capabilities", cors(app.authMiddleware(app.handleIngressCapabilities)))
 	mux.HandleFunc("/api/panel-certificate", cors(app.authMiddleware(app.handlePanelCertificate)))
 	mux.HandleFunc("/api/system/update/check", cors(app.authMiddleware(app.handleSystemUpdateCheck)))

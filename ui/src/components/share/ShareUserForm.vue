@@ -22,6 +22,7 @@ const form = reactive({
   password: '',
   routePrefix: '',
   note: '',
+  hiddenLibraries: '',
   enabled: true,
   expires: '',
   quotaGB: '' as string | number,
@@ -180,6 +181,7 @@ watch(
       password: '',
       routePrefix: (user?.route_prefix || '').replace(/^\/+/, ''),
       note: user?.note || '',
+      hiddenLibraries: user?.hidden_libraries || '',
       enabled: user ? user.enabled : true,
       expires: dateOnly(user?.expires_at),
       quotaGB: user && user.traffic_quota > 0 ? +(user.traffic_quota / GB).toFixed(2) : '',
@@ -241,6 +243,7 @@ function validate(): ShareUserInput | null {
     password: form.password,
     route_prefix: segment ? `/${segment}` : '',
     note: form.note.trim(),
+    hidden_libraries: form.hiddenLibraries.trim(),
     enabled: form.enabled,
     expires_at: form.expires,
     traffic_quota: Math.round(quota * GB),
@@ -412,6 +415,9 @@ async function save() {
 
       <fieldset>
         <legend>其他</legend>
+        <UiField label="隐藏媒体库" for="su-hidden-libs" help="填写要对该账号隐藏的 Emby 媒体库名称或 ID，多个用英文逗号分隔（如 成人区,测试库）。">
+          <input id="su-hidden-libs" v-model="form.hiddenLibraries" class="input" maxlength="1000" placeholder="留空表示不隐藏任何媒体库" />
+        </UiField>
         <UiField label="备注" for="su-note">
           <input id="su-note" v-model="form.note" class="input" maxlength="1000" placeholder="比如朋友的名字" />
         </UiField>

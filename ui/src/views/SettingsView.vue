@@ -11,6 +11,7 @@ import TelegramSettings from '@/components/settings/TelegramSettings.vue'
 import UpdateSettings from '@/components/settings/UpdateSettings.vue'
 import ClientFilterSettings from '@/components/settings/ClientFilterSettings.vue'
 import ShareRiskSettings from '@/components/settings/ShareRiskSettings.vue'
+import WebhookSettings from '@/components/settings/WebhookSettings.vue'
 import { api, sitesApi } from '@/api'
 import type { ReverseProxyCheckResult } from '@/api/types'
 import { confirm } from '@/stores/confirm'
@@ -27,6 +28,7 @@ const SECTIONS = [
   { key: 'reverse-proxy', label: '反代自检与配置' },
   { key: 'edge-https', label: '从机自动 HTTPS' },
   { key: 'telegram', label: 'Telegram 机器人' },
+  { key: 'webhook', label: '入库通知 Webhook' },
   { key: 'update', label: '版本更新' },
 ]
 const route = useRoute()
@@ -334,6 +336,7 @@ async function doRestore() {
         </template>
         <EdgeAutoHttpsSettings v-if="section === 'edge-https'" />
         <TelegramSettings v-if="section === 'telegram'" />
+        <WebhookSettings v-if="section === 'webhook'" />
         <UpdateSettings v-if="section === 'update'" />
 
         <p v-if="!settings && (section === 'general' || section === 'logs')" class="faint">正在读取…</p>
