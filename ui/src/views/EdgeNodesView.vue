@@ -254,11 +254,18 @@ const totalBps = computed(() => allNodes.value.reduce((sum, n) => sum + (n.curre
 
 const visible = computed(() => {
   const q = query.value.trim().toLowerCase()
-  return allNodes.value.filter(node => {
+  const list = allNodes.value.filter(node => {
     if (filter.value !== 'all' && node.status !== filter.value) return false
     if (!q) return true
     return [node.name, node.is_master ? '主机 master 本机运行' : '', node.public_url, node.public_host, node.public_ip, node.detected_ip, node.note]
       .some(v => (v || '').toLowerCase().includes(q))
+  })
+  return [...list].sort((a, b) => {
+    if (a.is_master !== b.is_master) return a.is_master ? -1 : 1
+    const aOff = a.status === 'offline' || a.status === 'disabled' ? 1 : 0
+    const bOff = b.status === 'offline' || b.status === 'disabled' ? 1 : 0
+    if (aOff !== bOff) return aOff - bOff
+    return 0
   })
 })
 

@@ -148,8 +148,8 @@ async function submit() {
 .auth { display: grid; place-items: center; min-height: 100vh; padding: 28px 16px; background: radial-gradient(620px 360px at 50% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 72%), var(--bg); }
 .card { width: min(410px, 100%); padding: 32px 30px; border-radius: 24px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); }
 .brand { display: flex; align-items: center; gap: 13px; margin-bottom: 26px; }
-.brand-mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; overflow: hidden; background: #0f172a; box-shadow: 0 6px 18px rgba(14, 165, 233, 0.25); }
-.brand-mark img { width: 100%; height: 100%; object-fit: cover; }
+.brand-mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); padding: 4px; }
+.brand-mark img { width: 100%; height: 100%; object-fit: contain; }
 .brand h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
 .brand p { margin: 1px 0 0; color: var(--text-3); font-size: 12.5px; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); }

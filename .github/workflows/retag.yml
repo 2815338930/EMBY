@@ -35,7 +35,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f -a "$RELEASE_TAG" -m "云渡 $RELEASE_TAG" "$GITHUB_SHA"
+          git tag -f -a "$RELEASE_TAG" -m "维昼 WeiZhou $RELEASE_TAG" "$GITHUB_SHA"
           git push -f origin "refs/tags/$RELEASE_TAG"
           # Run Release on the tag itself so its Sigstore identity is
           # release.yml@refs/tags/<tag>, which install.sh verifies.

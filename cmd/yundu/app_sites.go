@@ -116,6 +116,7 @@ func (a *App) handleSites(w http.ResponseWriter, r *http.Request) {
 			CleanOrigin                bool                  `json:"clean_origin"`
 			OutboundProxyURL           string                `json:"outbound_proxy_url"`
 			BlockTranscode             bool                  `json:"block_transcode"`
+			BlockDownload              bool                  `json:"block_download"`
 			Quota                      int64                 `json:"traffic_quota"`
 			SpeedLimit                 int                   `json:"speed_limit"`
 		}
@@ -374,6 +375,7 @@ func (a *App) handleSites(w http.ResponseWriter, r *http.Request) {
 			CleanOrigin:                   req.CleanOrigin,
 			OutboundProxyURL:              normalizedOutboundProxy,
 			BlockTranscode:                req.BlockTranscode,
+			BlockDownload:                 req.BlockDownload,
 			TrafficQuota:                  req.Quota,
 			SpeedLimit:                    req.SpeedLimit,
 		}
@@ -639,6 +641,7 @@ func (a *App) handleSiteByID(w http.ResponseWriter, r *http.Request) {
 			CleanOrigin                *bool                  `json:"clean_origin"`
 			OutboundProxyURL           *string                `json:"outbound_proxy_url"`
 			BlockTranscode             *bool                  `json:"block_transcode"`
+			BlockDownload              *bool                  `json:"block_download"`
 			Quota                      *int64                 `json:"traffic_quota"`
 			SpeedLimit                 *int                   `json:"speed_limit"`
 		}
@@ -975,6 +978,9 @@ func (a *App) handleSiteByID(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.BlockTranscode != nil {
 			candidate.BlockTranscode = *req.BlockTranscode
+		}
+		if req.BlockDownload != nil {
+			candidate.BlockDownload = *req.BlockDownload
 		}
 		if err := normalizeAssetCacheConfig(&candidate); err != nil {
 			a.jsonErr(w, http.StatusBadRequest, err.Error())

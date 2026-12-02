@@ -119,6 +119,7 @@ func (d *DB) migrateOnce() error {
 		clean_origin INTEGER NOT NULL DEFAULT 0,
 		outbound_proxy_url TEXT NOT NULL DEFAULT '',
 		block_transcode INTEGER NOT NULL DEFAULT 0,
+		block_download INTEGER NOT NULL DEFAULT 0,
 		enabled INTEGER DEFAULT 1,
 		traffic_quota BIGINT DEFAULT 0,
 		traffic_used BIGINT DEFAULT 0,
@@ -375,6 +376,7 @@ func (d *DB) migrateOnce() error {
 		{"clean_origin", "ALTER TABLE sites ADD COLUMN clean_origin INTEGER NOT NULL DEFAULT 0"},
 		{"outbound_proxy_url", "ALTER TABLE sites ADD COLUMN outbound_proxy_url TEXT NOT NULL DEFAULT ''"},
 		{"block_transcode", "ALTER TABLE sites ADD COLUMN block_transcode INTEGER NOT NULL DEFAULT 0"},
+		{"block_download", "ALTER TABLE sites ADD COLUMN block_download INTEGER NOT NULL DEFAULT 0"},
 	} {
 		exists, err := sqliteColumnExists(ctx, conn, migration.column)
 		if err != nil {

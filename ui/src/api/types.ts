@@ -24,6 +24,7 @@ export interface Site {
   clean_origin?: boolean
   outbound_proxy_url?: string
   block_transcode?: boolean
+  block_download?: boolean
   [key: string]: unknown
 }
 

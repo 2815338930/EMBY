@@ -199,8 +199,8 @@ function go(path: string) {
 .topbar-inner { max-width: 1240px; margin: 0 auto; height: 62px; padding: 0 28px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 
 .brand { display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; }
-.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; overflow: hidden; background: #0f172a; box-shadow: 0 3px 10px rgba(14, 165, 233, 0.22); }
-.brand-mark img { width: 100%; height: 100%; object-fit: cover; }
+.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); padding: 3px; }
+.brand-mark img { width: 100%; height: 100%; object-fit: contain; }
 .brand-name { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
 .brand-ver { padding: 2px 7px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 10.5px; color: var(--text-3); }
 

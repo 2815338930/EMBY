@@ -325,9 +325,10 @@ const menuItems = [
 
           <UiProgress v-if="site.traffic_quota" :value="Number(site.traffic_used) || 0" :max="Number(site.traffic_quota)" />
 
-          <div v-if="site.clean_origin || site.block_transcode || site.outbound_proxy_url" class="site-badges">
+          <div v-if="site.clean_origin || site.block_transcode || site.block_download || site.outbound_proxy_url" class="site-badges">
             <span v-if="site.clean_origin" class="site-badge">纯净回源</span>
             <span v-if="site.block_transcode" class="site-badge">禁转码</span>
+            <span v-if="site.block_download" class="site-badge">禁下载</span>
             <span v-if="site.outbound_proxy_url" class="site-badge">出口代理</span>
           </div>
 

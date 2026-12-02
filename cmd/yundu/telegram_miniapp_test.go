@@ -69,7 +69,7 @@ func TestTelegramMiniAppStaticHandlers(t *testing.T) {
 	app := &App{}
 	rec := httptest.NewRecorder()
 	app.handleTelegramMiniAppPage(rec, httptest.NewRequest(http.MethodGet, "/tg-miniapp", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "维昼控制台") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "维昼 · WeiZhou Mini App") {
 		t.Fatalf("unexpected miniapp page response: code=%d", rec.Code)
 	}
 	if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "telegram.org") {

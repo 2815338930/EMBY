@@ -140,6 +140,21 @@ func isEmbyTranscodeRequest(r *http.Request) bool {
 	return false
 }
 
+func isEmbyDownloadRequest(r *http.Request) bool {
+	if r == nil || r.URL == nil {
+		return false
+	}
+	p := strings.ToLower(strings.TrimSuffix(r.URL.Path, "/"))
+	if strings.HasSuffix(p, "/download") && strings.Contains(p, "/items/") {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("download")), "true") ||
+		strings.TrimSpace(r.URL.Query().Get("download")) == "1" {
+		return true
+	}
+	return false
+}
+
 func stripTranscodingFromPlaybackInfoResponse(resp *http.Response) error {
 	if resp == nil || resp.Body == nil || resp.Request == nil || resp.Request.URL == nil {
 		return nil

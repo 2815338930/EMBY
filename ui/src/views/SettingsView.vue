@@ -10,6 +10,7 @@ import EdgeAutoHttpsSettings from '@/components/settings/EdgeAutoHttpsSettings.v
 import TelegramSettings from '@/components/settings/TelegramSettings.vue'
 import UpdateSettings from '@/components/settings/UpdateSettings.vue'
 import ClientFilterSettings from '@/components/settings/ClientFilterSettings.vue'
+import ShareRiskSettings from '@/components/settings/ShareRiskSettings.vue'
 import { api, sitesApi } from '@/api'
 import type { ReverseProxyCheckResult } from '@/api/types'
 import { confirm } from '@/stores/confirm'
@@ -19,6 +20,7 @@ type Settings = Record<string, any>
 const SECTIONS = [
   { key: 'general', label: '流量与时间' },
   { key: 'client-filter', label: '客户端限制' },
+  { key: 'share-risk', label: '防倒卖风控' },
   { key: 'logs', label: '请求日志' },
   { key: 'backup', label: '备份与恢复' },
   { key: 'tls', label: '面板地址与证书' },
@@ -300,6 +302,7 @@ async function doRestore() {
         </template>
 
         <ClientFilterSettings v-if="section === 'client-filter'" />
+        <ShareRiskSettings v-if="section === 'share-risk'" />
         <TlsSettings v-if="section === 'tls'" />
         <template v-if="section === 'reverse-proxy'">
           <section class="group">

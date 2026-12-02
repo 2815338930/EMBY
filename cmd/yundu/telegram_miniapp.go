@@ -147,6 +147,7 @@ func (a *App) handleTelegramMiniAppOverview(w http.ResponseWriter, r *http.Reque
 		IngressMode    string `json:"ingress_mode"`
 		CleanOrigin    bool   `json:"clean_origin"`
 		BlockTranscode bool   `json:"block_transcode"`
+		BlockDownload  bool   `json:"block_download"`
 		MonthlyTraffic int64  `json:"monthly_traffic"`
 	}
 	siteViews := make([]miniSiteView, 0, len(sites))
@@ -159,6 +160,7 @@ func (a *App) handleTelegramMiniAppOverview(w http.ResponseWriter, r *http.Reque
 			IngressMode:    s.IngressMode,
 			CleanOrigin:    s.CleanOrigin,
 			BlockTranscode: s.BlockTranscode,
+			BlockDownload:  s.BlockDownload,
 			MonthlyTraffic: s.TrafficUsed,
 		})
 	}
@@ -303,71 +305,139 @@ const telegramMiniAppHTML = `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <title>维昼控制台 · Mini App</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <title>维昼 · WeiZhou Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {
-      --bg: var(--tg-theme-bg-color, #111318);
-      --card: var(--tg-theme-secondary-bg-color, #1a1d24);
-      --text: var(--tg-theme-text-color, #f3f4f6);
-      --hint: var(--tg-theme-hint-color, #9ca3af);
-      --accent: var(--tg-theme-button-color, #0ea5e9);
-      --accent-text: var(--tg-theme-button-text-color, #ffffff);
-      --border: rgba(255,255,255,0.08);
-      --good: #22c55e;
-      --warn: #f59e0b;
-      --bad: #ef4444;
+      --bg: #f4f5f7;
+      --surface: #ffffff;
+      --surface-2: #f0f2f5;
+      --text: #111827;
+      --text-2: #4b5563;
+      --hint: #6b7280;
+      --accent: #f95725;
+      --accent-soft: rgba(249, 87, 37, 0.12);
+      --accent-text: #ffffff;
+      --border: rgba(15, 23, 42, 0.08);
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+      --good: #16a34a;
+      --good-soft: rgba(22, 163, 74, 0.12);
+      --warn: #d97706;
+      --warn-soft: rgba(217, 119, 6, 0.12);
+      --bad: #dc2626;
+      --bad-soft: rgba(220, 38, 38, 0.12);
     }
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 12px 12px calc(74px + env(safe-area-inset-bottom)); background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-    .head h1 { margin: 0; font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-    .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); display: inline-block; }
-    .btn { border: 0; border-radius: 10px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; background: var(--accent); color: var(--accent-text); cursor: pointer; white-space: nowrap; }
-    .btn.sm { padding: 5px 9px; font-size: 11.5px; border-radius: 8px; }
-    .btn.ghost { background: var(--card); color: var(--text); border: 1px solid var(--border); }
-    .btn.danger { background: rgba(239,68,68,0.16); color: var(--bad); border: 1px solid rgba(239,68,68,0.25); }
-    .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-bottom: 14px; }
-    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 11px 12px; }
-    .kpi .k { font-size: 11.5px; color: var(--hint); }
-    .kpi .v { font-size: 17px; font-weight: 700; margin-top: 3px; }
-    h2 { font-size: 13.5px; color: var(--hint); margin: 14px 0 8px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
-    .list { display: flex; flex-direction: column; gap: 8px; }
-    .item { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0d12;
+        --surface: #141720;
+        --surface-2: #1c202c;
+        --text: #f3f4f6;
+        --text-2: #cbd5e1;
+        --hint: #94a3b8;
+        --border: rgba(255, 255, 255, 0.08);
+        --shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+      }
+    }
+    html.tg-dark {
+      --bg: #0b0d12;
+      --surface: #141720;
+      --surface-2: #1c202c;
+      --text: #f3f4f6;
+      --text-2: #cbd5e1;
+      --hint: #94a3b8;
+      --border: rgba(255, 255, 255, 0.08);
+      --shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+    }
+    html.tg-light {
+      --bg: #f4f5f7;
+      --surface: #ffffff;
+      --surface-2: #f0f2f5;
+      --text: #111827;
+      --text-2: #4b5563;
+      --hint: #6b7280;
+      --border: rgba(15, 23, 42, 0.08);
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { margin: 0; padding: 12px 14px calc(76px + env(safe-area-inset-bottom)); background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 2px 14px; }
+    .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .brand-mark { width: 30px; height: 30px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border); padding: 3px; display: grid; place-items: center; flex-shrink: 0; }
+    .brand-mark img { width: 100%; height: 100%; object-fit: contain; }
+    .brand-name { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+    .ver { padding: 2px 7px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-size: 10.5px; color: var(--hint); font-family: ui-monospace, SFMono-Regular, monospace; }
+    .btn { border: 0; border-radius: 10px; padding: 8px 13px; font-size: 12.5px; font-weight: 600; background: var(--accent); color: var(--accent-text); cursor: pointer; white-space: nowrap; transition: opacity .15s; }
+    .btn:disabled { opacity: 0.55; }
+    .btn.sm { padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
+    .btn.ghost { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+    .btn.danger { background: var(--bad-soft); color: var(--bad); border: 1px solid rgba(220,38,38,0.22); }
+    .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .kpi { background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: 16px; padding: 13px 14px; }
+    .kpi .k { font-size: 11.5px; color: var(--hint); font-weight: 500; }
+    .kpi .v { font-size: 19px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    h2 { font-size: 13px; color: var(--hint); margin: 16px 0 8px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
+    .list { display: flex; flex-direction: column; gap: 9px; }
+    .item { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: 14px; padding: 12px 13px; }
     .item.col { flex-direction: column; align-items: stretch; }
     .item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .meta { min-width: 0; flex: 1; }
     .name { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .sub { font-size: 11.5px; color: var(--hint); margin-top: 3px; line-height: 1.45; word-break: break-all; }
     .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .pill { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; white-space: nowrap; }
-    .pill.on { background: rgba(34,197,94,0.16); color: var(--good); }
-    .pill.warn { background: rgba(245,158,11,0.16); color: var(--warn); }
-    .pill.off { background: rgba(239,68,68,0.16); color: var(--bad); }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px; margin-bottom: 12px; }
-    .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
-    .field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--hint); }
-    .input { width: 100%; border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; background: var(--bg); color: var(--text); font-size: 13px; outline: none; }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; flex-shrink: 0; background: var(--surface-2); color: var(--text-2); }
+    .pill .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+    .pill.on { background: var(--good-soft); color: var(--good); }
+    .pill.warn { background: var(--warn-soft); color: var(--warn); }
+    .pill.off { background: var(--bad-soft); color: var(--bad); }
+    .card { background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+    .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-bottom: 10px; }
+    .field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--text-2); font-weight: 500; }
+    .input { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface-2); color: var(--text); font-size: 13px; outline: none; }
+    .input:focus { border-color: var(--accent); background: var(--surface); }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 12.5px; color: var(--text-2); }
+    .switch-row input { width: 18px; height: 18px; accent-color: var(--accent); }
     .search-row { display: flex; gap: 8px; margin-bottom: 10px; }
-    .tabbar { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--border); z-index: 20; }
-    .tabbar button { border: 0; background: transparent; color: var(--hint); padding: 6px 2px; border-radius: 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-    .tabbar button.on { color: var(--accent); background: rgba(14,165,233,0.12); }
-    .err { padding: 14px; border-radius: 12px; background: rgba(239,68,68,0.14); color: var(--bad); font-size: 13px; }
+    .share-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: 12px; white-space: pre-wrap; word-break: break-all; margin: 8px 0; font-family: ui-monospace, SFMono-Regular, monospace; }
+    .tabbar { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border); z-index: 20; }
+    .tabbar button { border: 0; background: transparent; color: var(--hint); padding: 6px 2px; border-radius: 10px; font-size: 11px; font-weight: 600; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .tabbar button svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .tabbar button.on { color: var(--accent); background: var(--accent-soft); }
+    .err { padding: 14px; border-radius: 12px; background: var(--bad-soft); color: var(--bad); font-size: 13px; }
   </style>
 </head>
 <body>
   <div class="head">
-    <h1><span class="brand-dot"></span>维昼 · WeiZhou</h1>
+    <div class="brand">
+      <span class="brand-mark"><img src="/app/logo.png" alt="维昼" /></span>
+      <span class="brand-name">维昼</span>
+      <span class="ver" id="verPill">WeiZhou</span>
+    </div>
     <button id="refreshBtn" class="btn ghost sm" type="button">刷新</button>
   </div>
   <div id="app"><p style="color:var(--hint);font-size:13px;">正在验证 Telegram 身份并加载数据…</p></div>
   <nav class="tabbar" id="tabbar">
-    <button type="button" data-tab="overview" class="on"><span>📊</span><span>概览</span></button>
-    <button type="button" data-tab="accounts"><span>👤</span><span>开号</span></button>
-    <button type="button" data-tab="sites"><span>🌐</span><span>站点</span></button>
-    <button type="button" data-tab="risk"><span>🛡️</span><span>风控</span></button>
-    <button type="button" data-tab="logs"><span>📜</span><span>日志</span></button>
+    <button type="button" data-tab="overview" class="on">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+      <span>概览</span>
+    </button>
+    <button type="button" data-tab="accounts">
+      <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span>开号</span>
+    </button>
+    <button type="button" data-tab="sites">
+      <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg>
+      <span>站点</span>
+    </button>
+    <button type="button" data-tab="risk">
+      <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+      <span>风控</span>
+    </button>
+    <button type="button" data-tab="logs">
+      <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+      <span>日志</span>
+    </button>
   </nav>
   <script src="/tg-miniapp/app.js"></script>
 </body>
@@ -375,12 +445,18 @@ const telegramMiniAppHTML = `<!doctype html>
 
 const telegramMiniAppJS = `(function(){
   var tg = window.Telegram && window.Telegram.WebApp;
-  if (tg) { tg.ready(); tg.expand(); }
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    if (tg.colorScheme === 'dark') document.documentElement.classList.add('tg-dark');
+    else if (tg.colorScheme === 'light') document.documentElement.classList.add('tg-light');
+  }
   var initData = (tg && tg.initData) || '';
   var app = document.getElementById('app');
   var refreshBtn = document.getElementById('refreshBtn');
+  var verPill = document.getElementById('verPill');
   var tabbar = document.getElementById('tabbar');
-  var state = { tab: 'overview', overview: null, live: [], accounts: [], riskEvents: [], riskSettings: null, logs: [], searchAcc: '', searchLog: '', createOpen: false };
+  var state = { tab: 'overview', overview: null, live: [], accounts: [], riskEvents: [], riskSettings: null, logs: [], searchAcc: '', searchLog: '', createOpen: false, shareCardText: '' };
 
   function fmtBytes(n) {
     n = Number(n || 0);
@@ -400,6 +476,16 @@ const telegramMiniAppJS = `(function(){
       return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
     });
   }
+  function copyStr(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function() {
+        if (tg && tg.showAlert) tg.showAlert('已复制到剪贴板');
+      }).catch(function() { state.shareCardText = text; render(); });
+    } else {
+      state.shareCardText = text;
+      render();
+    }
+  }
   function apiFetch(url, opts) {
     opts = opts || {};
     opts.headers = Object.assign({}, opts.headers || {}, { 'X-Telegram-Init-Data': initData });
@@ -418,26 +504,29 @@ const telegramMiniAppJS = `(function(){
       var prog = s.now_playing_position_seconds != null ? (fmtSec(s.now_playing_position_seconds) + (s.now_playing_duration_seconds ? ' / ' + fmtSec(s.now_playing_duration_seconds) : '')) : '';
       return '<div class="item col">' +
         '<div class="item-top">' +
-          '<div class="name">' + esc(s.username) + ' <span class="pill ' + (s.now_playing_paused ? 'warn' : 'on') + '">' + (s.now_playing_paused ? '已暂停' : '播放中') + (s.node_name ? ' · ' + esc(s.node_name) : '') + '</span></div>' +
+          '<div class="name">' + esc(s.username) + ' <span class="pill ' + (s.now_playing_paused ? 'warn' : 'on') + '"><span class="dot"></span>' + (s.now_playing_paused ? '已暂停' : '播放中') + (s.node_name ? ' · ' + esc(s.node_name) : '') + '</span></div>' +
           '<button class="btn danger sm" data-kick-uid="' + s.share_user_id + '" data-kick-sid="' + esc(s.session_id) + '">踢出</button>' +
         '</div>' +
-        (s.now_playing_title ? '<div class="sub">🎬 ' + esc(s.now_playing_title) + (prog ? ' (' + prog + ')' : '') + '</div>' : '') +
-        '<div class="sub">' + esc([s.site_name, s.device_name, s.client_region || s.client_ip].filter(Boolean).join(' · ')) + '</div>' +
+        (s.now_playing_title ? '<div class="sub">片名：' + esc(s.now_playing_title) + (prog ? ' (' + prog + ')' : '') + '</div>' : '') +
+        '<div class="sub">' + esc([s.site_name, s.device_name, s.client, s.client_region || s.client_ip].filter(Boolean).join(' · ')) + '</div>' +
       '</div>';
     }).join('') || '<div class="sub">当前无活跃播放会话</div>';
 
-    var nodesHtml = (d.nodes || []).map(function(n) {
+    var nodes = (d.nodes || []).slice().sort(function(a, b) {
+      return (a.online === b.online) ? 0 : (a.online ? -1 : 1);
+    });
+    var nodesHtml = nodes.map(function(n) {
       var lat = [];
       if (n.ct_ms) lat.push('电信 ' + n.ct_ms + 'ms');
       if (n.cu_ms) lat.push('联通 ' + n.cu_ms + 'ms');
       if (n.cm_ms) lat.push('移动 ' + n.cm_ms + 'ms');
       return '<div class="item">' +
         '<div class="meta">' +
-          '<div class="name">' + esc(n.name) + ' <span class="pill ' + (n.online ? 'on' : 'off') + '">' + (n.online ? '在线' : '离线') + '</span></div>' +
+          '<div class="name">' + esc(n.name) + ' <span class="pill ' + (n.online ? 'on' : 'off') + '"><span class="dot"></span>' + (n.online ? '在线' : '离线') + '</span></div>' +
           '<div class="sub">' + esc(lat.length ? lat.join(' · ') : '暂无三网延迟数据') + '</div>' +
         '</div>' +
       '</div>';
-    }).join('') || '<div class="sub">暂无节点</div>';
+    }).join('') || '<div class="sub">暂无从机节点</div>';
 
     return '<div class="kpis">' +
       '<div class="kpi"><div class="k">运行站点</div><div class="v">' + (d.running_sites || 0) + ' / ' + (d.total_sites || 0) + '</div></div>' +
@@ -454,6 +543,13 @@ const telegramMiniAppJS = `(function(){
     var list = (state.accounts || []).filter(function(u) {
       return !q || (u.username || '').toLowerCase().indexOf(q) >= 0;
     });
+    var shareBanner = state.shareCardText ? (
+      '<div class="card">' +
+        '<div class="item-top"><strong>开号分享信息</strong><button type="button" id="closeShareCard" class="btn sm ghost">关闭</button></div>' +
+        '<div class="share-box">' + esc(state.shareCardText) + '</div>' +
+        '<button type="button" id="copyShareCardBtn" class="btn sm">一键复制发给朋友</button>' +
+      '</div>'
+    ) : '';
     var createForm = state.createOpen ? (
       '<form id="createAccForm" class="card">' +
         '<div class="field-grid">' +
@@ -477,8 +573,9 @@ const telegramMiniAppJS = `(function(){
       ].join(' · ');
       return '<div class="item col">' +
         '<div class="item-top">' +
-          '<div class="name">' + esc(u.username) + ' <span class="pill ' + st[0] + '">' + st[1] + '</span></div>' +
+          '<div class="name">' + esc(u.username) + ' <span class="pill ' + st[0] + '"><span class="dot"></span>' + st[1] + '</span></div>' +
           '<div class="acts">' +
+            '<button class="btn sm ghost" data-acc-copy="' + u.id + '">复制</button>' +
             '<button class="btn sm ghost" data-acc-toggle="' + u.id + '" data-next="' + (!u.enabled) + '">' + (u.enabled ? '停用' : '启用') + '</button>' +
             '<button class="btn sm ghost" data-acc-renew="' + u.id + '">+30天</button>' +
             '<button class="btn sm danger" data-acc-del="' + u.id + '" data-name="' + esc(u.username) + '">删</button>' +
@@ -491,7 +588,7 @@ const telegramMiniAppJS = `(function(){
     return '<div class="search-row">' +
       '<input id="accSearch" class="input" placeholder="搜索账号名…" value="' + esc(state.searchAcc) + '" />' +
       '<button id="openCreateBtn" class="btn" type="button">+ 开号</button>' +
-    '</div>' + createForm + '<div class="list">' + itemsHtml + '</div>';
+    '</div>' + shareBanner + createForm + '<div class="list">' + itemsHtml + '</div>';
   }
 
   function renderSites() {
@@ -500,10 +597,11 @@ const telegramMiniAppJS = `(function(){
       var tags = [];
       if (s.clean_origin) tags.push('纯净回源');
       if (s.block_transcode) tags.push('禁转码');
+      if (s.block_download) tags.push('禁下载');
       tags.push('本周期 ' + fmtBytes(s.monthly_traffic));
       return '<div class="item">' +
         '<div class="meta">' +
-          '<div class="name">' + esc(s.name) + ' <span class="pill ' + (s.running ? 'on' : 'off') + '">' + (s.running ? '运行中' : '已停止') + '</span></div>' +
+          '<div class="name">' + esc(s.name) + ' <span class="pill ' + (s.running ? 'on' : 'off') + '"><span class="dot"></span>' + (s.running ? '运行中' : '已停止') + '</span></div>' +
           '<div class="sub">' + esc(tags.join(' · ')) + '</div>' +
         '</div>' +
         '<button class="btn sm ' + (s.enabled ? 'ghost' : '') + '" data-site="' + s.id + '" data-next="' + (!s.enabled) + '">' + (s.enabled ? '停用' : '启用') + '</button>' +
@@ -513,22 +611,30 @@ const telegramMiniAppJS = `(function(){
   }
 
   function renderRisk() {
-    var rs = state.riskSettings || {};
-    var ruleCard = '<div class="card">' +
+    var rs = state.riskSettings || { enabled: true, window_minutes: 60, max_ips: 5, max_regions: 3, cooldown_minutes: 30, notify_telegram: true, auto_suspend: false };
+    var ruleCard = '<form id="riskForm" class="card">' +
       '<div class="item-top" style="margin-bottom:8px;">' +
         '<strong>防倒卖风控策略</strong>' +
-        '<span class="pill ' + (rs.enabled ? 'on' : 'off') + '">' + (rs.enabled ? '已开启' : '已关闭') + '</span>' +
+        '<span class="pill ' + (rs.enabled ? 'on' : 'off') + '"><span class="dot"></span>' + (rs.enabled ? '已开启' : '已关闭') + '</span>' +
       '</div>' +
-      '<div class="sub">时间窗 ' + (rs.window_minutes || 60) + ' 分钟 · IP 上限 ' + (rs.max_ips || 0) + ' · 地区上限 ' + (rs.max_regions || 0) + ' · ' + (rs.auto_suspend ? '自动封禁' : '仅告警') + '</div>' +
+      '<label class="switch-row"><span>启用防倒卖风控</span><input type="checkbox" name="enabled" ' + (rs.enabled ? 'checked' : '') + ' /></label>' +
+      '<div class="field-grid" style="margin-top:8px;">' +
+        '<label class="field"><span>时间窗（分钟）</span><input class="input" type="number" name="window_minutes" min="5" max="1440" value="' + (rs.window_minutes || 60) + '" /></label>' +
+        '<label class="field"><span>告警冷却（分钟）</span><input class="input" type="number" name="cooldown_minutes" min="1" max="1440" value="' + (rs.cooldown_minutes || 30) + '" /></label>' +
+        '<label class="field"><span>IP 上限（0 不限）</span><input class="input" type="number" name="max_ips" min="0" max="100" value="' + (rs.max_ips != null ? rs.max_ips : 5) + '" /></label>' +
+        '<label class="field"><span>地区上限（0 不限）</span><input class="input" type="number" name="max_regions" min="0" max="50" value="' + (rs.max_regions != null ? rs.max_regions : 3) + '" /></label>' +
+      '</div>' +
+      '<label class="switch-row"><span>触发时发送 Telegram 告警</span><input type="checkbox" name="notify_telegram" ' + (rs.notify_telegram ? 'checked' : '') + ' /></label>' +
+      '<label class="switch-row"><span>触发时自动封禁并踢出会话</span><input type="checkbox" name="auto_suspend" ' + (rs.auto_suspend ? 'checked' : '') + ' /></label>' +
       '<div class="acts" style="margin-top:10px;">' +
-        '<button id="toggleAutoSuspend" class="btn sm ghost">' + (rs.auto_suspend ? '切换为仅告警' : '开启自动封禁') + '</button>' +
-        ((state.riskEvents || []).length ? '<button id="clearRiskBtn" class="btn sm danger">清空事件</button>' : '') +
+        '<button type="submit" class="btn sm">保存风控规则</button>' +
+        ((state.riskEvents || []).length ? '<button type="button" id="clearRiskBtn" class="btn sm danger">清空事件</button>' : '') +
       '</div>' +
-    '</div>';
+    '</form>';
     var evHtml = (state.riskEvents || []).map(function(ev) {
       return '<div class="item col">' +
         '<div class="item-top">' +
-          '<div class="name">' + esc(ev.username) + ' <span class="pill ' + (ev.action_taken === 'suspended' ? 'off' : 'warn') + '">' + (ev.action_taken === 'suspended' ? '已自动封禁' : '告警') + '</span></div>' +
+          '<div class="name">' + esc(ev.username) + ' <span class="pill ' + (ev.action_taken === 'suspended' ? 'off' : 'warn') + '"><span class="dot"></span>' + (ev.action_taken === 'suspended' ? '已自动封禁' : '仅告警') + '</span></div>' +
           '<span class="sub" style="margin:0;">' + esc(ev.created_at) + '</span>' +
         '</div>' +
         '<div class="sub">' + esc(ev.detail) + '</div>' +
@@ -567,6 +673,7 @@ const telegramMiniAppJS = `(function(){
       app.innerHTML = '<div class="err">请在 Telegram 客户端内通过 Bot 菜单打开此 Mini App。</div>';
       return;
     }
+    if (verPill && state.overview && state.overview.app_version) verPill.textContent = state.overview.app_version;
     if (state.tab === 'overview') app.innerHTML = renderOverview();
     else if (state.tab === 'accounts') app.innerHTML = renderAccounts();
     else if (state.tab === 'sites') app.innerHTML = renderSites();
@@ -600,6 +707,10 @@ const telegramMiniAppJS = `(function(){
     if (openCreateBtn) openCreateBtn.addEventListener('click', function() { state.createOpen = !state.createOpen; render(); });
     var cancelCreate = document.getElementById('cancelCreate');
     if (cancelCreate) cancelCreate.addEventListener('click', function() { state.createOpen = false; render(); });
+    var closeShareCard = document.getElementById('closeShareCard');
+    if (closeShareCard) closeShareCard.addEventListener('click', function() { state.shareCardText = ''; render(); });
+    var copyShareCardBtn = document.getElementById('copyShareCardBtn');
+    if (copyShareCardBtn) copyShareCardBtn.addEventListener('click', function() { copyStr(state.shareCardText); });
     var createForm = document.getElementById('createAccForm');
     if (createForm) {
       createForm.addEventListener('submit', function(e) {
@@ -624,13 +735,22 @@ const telegramMiniAppJS = `(function(){
         };
         apiFetch('/api/tg-miniapp/accounts', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-        }).then(function() {
+        }).then(function(created) {
           state.createOpen = false;
-          if (tg && tg.showAlert) tg.showAlert('账号 ' + payload.username + ' 创建成功！');
+          var entry = (created && created.route_url) || location.origin;
+          state.shareCardText = '维昼 Emby 观影账号\n地址：' + entry + '\n账号：' + payload.username + '\n密码：' + payload.password + '\n有效期：' + (exp || '永久');
           loadAll();
         }).catch(function(err) { alert(err.message); });
       });
     }
+    Array.prototype.forEach.call(app.querySelectorAll('button[data-acc-copy]'), function(btn) {
+      btn.addEventListener('click', function() {
+        var u = (state.accounts || []).find(function(x) { return String(x.id) === btn.dataset.accCopy; });
+        if (!u) return;
+        var entry = u.route_url || location.origin;
+        copyStr('维昼 Emby 观影账号\n地址：' + entry + '\n账号：' + u.username + '\n有效期：' + (u.expires_at || '永久'));
+      });
+    });
     Array.prototype.forEach.call(app.querySelectorAll('button[data-acc-toggle]'), function(btn) {
       btn.addEventListener('click', function() {
         btn.disabled = true;
@@ -661,13 +781,25 @@ const telegramMiniAppJS = `(function(){
           .then(loadAll).catch(function(e) { btn.disabled = false; alert(e.message); });
       });
     });
-    var toggleAutoSuspend = document.getElementById('toggleAutoSuspend');
-    if (toggleAutoSuspend && state.riskSettings) {
-      toggleAutoSuspend.addEventListener('click', function() {
-        var next = Object.assign({}, state.riskSettings, { auto_suspend: !state.riskSettings.auto_suspend });
+    var riskForm = document.getElementById('riskForm');
+    if (riskForm) {
+      riskForm.addEventListener('submit', function(e) {
+        e.preventDefault();
+        var payload = {
+          enabled: !!riskForm.elements.enabled.checked,
+          window_minutes: Number(riskForm.elements.window_minutes.value || 60),
+          cooldown_minutes: Number(riskForm.elements.cooldown_minutes.value || 30),
+          max_ips: Number(riskForm.elements.max_ips.value || 0),
+          max_regions: Number(riskForm.elements.max_regions.value || 0),
+          notify_telegram: !!riskForm.elements.notify_telegram.checked,
+          auto_suspend: !!riskForm.elements.auto_suspend.checked
+        };
         apiFetch('/api/tg-miniapp/risk-settings', {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next)
-        }).then(loadAll).catch(function(e) { alert(e.message); });
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        }).then(function() {
+          if (tg && tg.showAlert) tg.showAlert('风控规则已保存');
+          loadAll();
+        }).catch(function(err) { alert(err.message); });
       });
     }
     var clearRiskBtn = document.getElementById('clearRiskBtn');

@@ -458,6 +458,10 @@ func (pm *ProxyManager) StartSite(site Site) error {
 			writeShareJSONError(w, http.StatusForbidden, "当前站点已禁止源站转码，请使用客户端直连播放")
 			return
 		}
+		if site.BlockDownload && isEmbyDownloadRequest(r) {
+			writeShareJSONError(w, http.StatusForbidden, "当前站点已禁止下载原片，请在线观看")
+			return
+		}
 		trafficMeter := newRequestTrafficMeter(inst)
 		defer trafficMeter.finish(time.Now())
 		r = r.WithContext(context.WithValue(r.Context(), requestTrafficMeterContextKey{}, trafficMeter))

@@ -3,3 +3,9 @@ docker-entrypoint.sh text eol=lf
 tests/*.sh text eol=lf
 ui/** text eol=lf
 web/static/app/** text eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.woff2 binary
