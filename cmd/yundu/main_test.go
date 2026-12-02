@@ -5166,7 +5166,7 @@ func TestHandleSitesGETOverlaysLiveTrafficWithoutDBWrite(t *testing.T) {
 		"ping_cache_enabled":      true, "image_cache_enabled": true, "progress_coalescing_enabled": true,
 		"asset_cache_enabled": true, "asset_cache_ttl_sec": true,
 		"asset_cache_max_bytes": true, "asset_cache_rules": true, "cache_size_bytes": true,
-		"clean_origin": true, "outbound_proxy_url": true, "block_transcode": true,
+		"clean_origin": true, "outbound_proxy_url": true, "block_transcode": true, "block_download": true, "strm_redirect_rules": true,
 		"monthly_traffic": true,
 	}
 	if len(raw) != 2 {
