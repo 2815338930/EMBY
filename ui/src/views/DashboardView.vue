@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router'
 import { Activity, ChevronDown, MonitorSmartphone, Radio, Server, X } from '@lucide/vue'
 import AreaChart from '@/components/charts/AreaChart.vue'
 import AnalyticsTab from '@/components/dashboard/AnalyticsTab.vue'
+import UiButton from '@/components/ui/UiButton.vue'
+import UiDrawer from '@/components/ui/UiDrawer.vue'
 import UiProgress from '@/components/ui/UiProgress.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import { dashboardApi, shareApi, type DashboardInsights, type LiveShareSession, type ShareUser, type TrafficSnapshot, type TrendResponse } from '@/api'
@@ -16,6 +18,7 @@ const insights = ref<DashboardInsights | null>(null)
 const shares = ref<ShareUser[]>([])
 const liveSessions = ref<LiveShareSession[]>([])
 const kickingSessionId = ref('')
+const selectedSession = ref<LiveShareSession | null>(null)
 const showAllSessions = ref(false)
 const trend = ref<TrendResponse | null>(null)
 const range = ref('realtime')
@@ -34,7 +37,13 @@ const RANGES = [
 const loadSnapshot = async () => {
   const [snap, live] = await Promise.allSettled([dashboardApi.snapshot(), shareApi.liveSessions()])
   if (snap.status === 'fulfilled') snapshot.value = snap.value
-  if (live.status === 'fulfilled') liveSessions.value = live.value
+  if (live.status === 'fulfilled') {
+    liveSessions.value = live.value
+    if (selectedSession.value) {
+      const updated = live.value.find(s => s.session_id === selectedSession.value?.session_id)
+      if (updated) selectedSession.value = updated
+    }
+  }
 }
 async function kickLiveSession(item: LiveShareSession) {
   if (!item.session_id || !item.share_user_id || kickingSessionId.value) return
@@ -43,6 +52,7 @@ async function kickLiveSession(item: LiveShareSession) {
     await shareApi.kickSession(item.share_user_id, item.session_id)
     toast.success(`已断开 ${item.username} 的「${item.device_name || '该设备'}」`)
     liveSessions.value = liveSessions.value.filter(s => s.session_id !== item.session_id)
+    if (selectedSession.value?.session_id === item.session_id) selectedSession.value = null
   } catch (error) {
     toast.error(errorMessage(error, '断开失败'))
   } finally {
@@ -108,6 +118,20 @@ const timeFormat = computed(() => {
     return `${pad(d.getHours())}:${pad(d.getMinutes())}${r === 'realtime' ? ':' + pad(d.getSeconds()) : ''}`
   }
 })
+const cumulativeVolume = computed(() => {
+  const points = trend.value?.points || []
+  let accDown = 0
+  let accUp = 0
+  const downSeries: number[] = []
+  const upSeries: number[] = []
+  for (const p of points) {
+    accDown += p.bytes_out || 0
+    accUp += p.bytes_in || 0
+    downSeries.push(accDown)
+    upSeries.push(accUp)
+  }
+  return { downSeries, upSeries, totalDown: accDown, totalUp: accUp }
+})
 const chart = computed(() => {
   const points = trend.value?.points || []
   const speed = metric.value === 'speed'
@@ -115,8 +139,8 @@ const chart = computed(() => {
     labels: points.map(p => p.timestamp_ms),
     format: speed ? rate : (v: number) => formatBytes(v),
     series: [
-      { name: '下行', color: 'var(--accent)', values: points.map(p => (speed ? p.download_bps : p.bytes_out) || 0) },
-      { name: '上行', color: 'var(--good)', values: points.map(p => (speed ? p.upload_bps : p.bytes_in) || 0) },
+      { name: speed ? '下行' : '累计下行', color: 'var(--accent)', values: speed ? points.map(p => p.download_bps || 0) : cumulativeVolume.value.downSeries },
+      { name: speed ? '上行' : '累计上行', color: 'var(--good)', values: speed ? points.map(p => p.upload_bps || 0) : cumulativeVolume.value.upSeries },
     ],
   }
 })
@@ -171,12 +195,12 @@ const maxRequests = computed(() => Math.max(1, ...(insights.value?.hourly_reques
         <section class="card chart-card">
           <div class="card-head">
             <div class="card-title-group">
-              <span class="eyebrow">REALTIME BANDWIDTH</span>
+              <span class="eyebrow">{{ metric === 'speed' ? 'REALTIME BANDWIDTH' : 'CUMULATIVE TRAFFIC' }}</span>
               <div class="live-nums">
-                <span class="big-val num">{{ rate(current.down) }}</span>
+                <span class="big-val num">{{ metric === 'speed' ? rate(current.down) : formatBytes(cumulativeVolume.totalDown) }}</span>
                 <span class="legend">
-                  <span><i class="sw down" />下行</span>
-                  <span><i class="sw up" />上行 {{ rate(current.up) }}</span>
+                  <span><i class="sw down" />{{ metric === 'speed' ? '下行' : '累计下行' }}</span>
+                  <span><i class="sw up" />{{ metric === 'speed' ? `上行 ${rate(current.up)}` : `累计上行 ${formatBytes(cumulativeVolume.totalUp)}` }}</span>
                 </span>
               </div>
             </div>
@@ -225,12 +249,19 @@ const maxRequests = computed(() => Math.max(1, ...(insights.value?.hourly_reques
           </div>
 
           <ul v-if="displayedSessions.length" class="live-list">
-            <li v-for="s in displayedSessions" :key="s.session_id">
+            <li
+              v-for="s in displayedSessions"
+              :key="s.session_id"
+              class="live-clickable"
+              tabindex="0"
+              @click="selectedSession = s"
+              @keydown.enter="selectedSession = s"
+            >
               <div class="live-head">
                 <span class="dev-badge"><MonitorSmartphone /></span>
                 <div class="live-identity">
                   <div class="live-title">
-                    <RouterLink class="live-user" :to="{ path: '/share', query: { user: String(s.share_user_id) } }">
+                    <RouterLink class="live-user" :to="{ path: '/share', query: { user: String(s.share_user_id) } }" @click.stop>
                       {{ s.username }}
                     </RouterLink>
                     <span class="live-device">{{ [s.device_name || '未知设备', s.client].filter(Boolean).join(' · ') }}</span>
@@ -251,7 +282,7 @@ const maxRequests = computed(() => Math.max(1, ...(insights.value?.hourly_reques
                     :disabled="kickingSessionId === s.session_id"
                     title="断开该设备"
                     aria-label="断开该设备"
-                    @click="kickLiveSession(s)"
+                    @click.stop="kickLiveSession(s)"
                   >
                     <X />
                   </button>
@@ -336,6 +367,49 @@ const maxRequests = computed(() => Math.max(1, ...(insights.value?.hourly_reques
     </template>
 
     <AnalyticsTab v-else />
+
+    <UiDrawer :open="!!selectedSession" title="设备会话详情" :subtitle="selectedSession ? `${selectedSession.username} · ${selectedSession.site_name || '默认站点'}` : ''" :width="440" @close="selectedSession = null">
+      <template v-if="selectedSession">
+        <div class="session-status-bar">
+          <span v-if="selectedSession.draining" class="pill warn">观影后切换</span>
+          <span v-else-if="selectedSession.playing && selectedSession.now_playing_paused" class="pill warn">已暂停</span>
+          <span v-else-if="selectedSession.playing" class="pill good">播放中</span>
+          <span v-else class="pill">在线空闲</span>
+          <span class="pill">{{ selectedSession.node_name || '主机直出' }}</span>
+          <span v-if="selectedSession.site_name" class="pill">{{ selectedSession.site_name }}</span>
+        </div>
+
+        <div v-if="selectedSession.playing && (selectedSession.now_playing_title || selectedSession.now_playing_position_seconds != null)" class="live-media-box" style="margin-bottom: 14px;">
+          <div class="live-media">
+            <span class="live-media-title">{{ selectedSession.now_playing_title || '正在播放媒体' }}</span>
+            <span v-if="selectedSession.now_playing_position_seconds != null" class="live-media-time num">
+              {{ playbackTime(selectedSession.now_playing_position_seconds) }}{{ selectedSession.now_playing_duration_seconds ? ` / ${playbackTime(selectedSession.now_playing_duration_seconds)}` : '' }}
+            </span>
+          </div>
+          <div v-if="selectedSession.now_playing_duration_seconds && selectedSession.now_playing_position_seconds != null" class="live-progress">
+            <span :style="{ width: `${Math.min(100, Math.max(0, (selectedSession.now_playing_position_seconds / selectedSession.now_playing_duration_seconds) * 100))}%` }" />
+          </div>
+        </div>
+
+        <dl class="kv">
+          <div><dt>所属账号</dt><dd><RouterLink class="live-user" :to="{ path: '/share', query: { user: String(selectedSession.share_user_id) } }">{{ selectedSession.username }}</RouterLink></dd></div>
+          <div><dt>设备名称</dt><dd>{{ selectedSession.device_name || '未知设备' }}</dd></div>
+          <div><dt>客户端</dt><dd>{{ selectedSession.client || '未知' }}</dd></div>
+          <div><dt>客户端 IP</dt><dd class="mono">{{ selectedSession.client_ip || '未知' }}</dd></div>
+          <div><dt>归属地</dt><dd>{{ selectedSession.client_region || '未知' }}</dd></div>
+          <div><dt>当前出口</dt><dd>{{ selectedSession.node_name || '主机直出' }}</dd></div>
+          <div><dt>已用流量</dt><dd class="num">{{ selectedSession.user_traffic_used != null ? formatBytes(selectedSession.user_traffic_used) : '—' }}{{ selectedSession.user_traffic_quota ? ` / ${formatBytes(selectedSession.user_traffic_quota)}` : '' }}</dd></div>
+          <div><dt>在线设备数</dt><dd class="num">{{ selectedSession.user_session_count ?? '—' }}{{ selectedSession.user_max_devices ? ` / ${selectedSession.user_max_devices} 台` : '' }}</dd></div>
+          <div><dt>账号限速</dt><dd class="num">{{ selectedSession.speed_limit ? `${selectedSession.speed_limit} Mbps` : '不限' }}</dd></div>
+          <div><dt>最后活跃</dt><dd>{{ relativeTime(selectedSession.last_seen_at) }}</dd></div>
+          <div><dt>会话 ID</dt><dd class="mono" style="font-size: 11.5px; word-break: break-all;">{{ selectedSession.session_id }}</dd></div>
+        </dl>
+      </template>
+      <template #footer>
+        <UiButton @click="selectedSession = null">关闭</UiButton>
+        <UiButton v-if="selectedSession" variant="danger" :loading="kickingSessionId === selectedSession.session_id" @click="kickLiveSession(selectedSession)">断开该设备</UiButton>
+      </template>
+    </UiDrawer>
   </div>
 </template>
 
@@ -547,7 +621,16 @@ h2 {
   background: var(--surface-2);
   border: 1px solid var(--border);
   font-size: 13px;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
+.live-list li.live-clickable { cursor: pointer; }
+.live-list li.live-clickable:hover,
+.live-list li.live-clickable:focus-visible {
+  border-color: var(--accent-border);
+  background: var(--surface-hover);
+  outline: none;
+}
+.session-status-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
 .live-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .dev-badge {
   display: grid;

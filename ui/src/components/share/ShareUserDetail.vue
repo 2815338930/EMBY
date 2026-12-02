@@ -322,9 +322,36 @@ async function saveSites() {
       </div>
 
       <section class="usage-card">
-        <div class="big num">{{ formatBytes(detail.traffic_used) }}</div>
-        <div class="faint">{{ detail.traffic_quota ? `总额度 ${formatBytes(detail.traffic_quota)}` : '流量不限' }}<template v-if="detail.next_reset_at"> · {{ detail.next_reset_at }} 重置</template></div>
+        <div class="usage-top">
+          <div>
+            <div class="usage-label">已用流量</div>
+            <div class="big num">{{ formatBytes(detail.traffic_used) }}</div>
+          </div>
+          <div class="usage-quota-meta">
+            <span class="faint">{{ detail.traffic_quota ? `总额度 ${formatBytes(detail.traffic_quota)}` : '流量不限' }}</span>
+            <span v-if="detail.next_reset_at" class="faint">{{ detail.next_reset_at }} 重置</span>
+          </div>
+        </div>
         <UiProgress v-if="detail.traffic_quota" :value="detail.traffic_used" :max="detail.traffic_quota" />
+        <div class="quick-stats">
+          <div class="q-stat">
+            <span>到期时间</span>
+            <strong>{{ expiry.text }}</strong>
+            <small v-if="expiry.sub" class="faint">{{ expiry.sub }}</small>
+          </div>
+          <div class="q-stat">
+            <span>在线设备</span>
+            <strong class="num">{{ detail.session_count }}{{ detail.max_devices ? ` / ${detail.max_devices}` : ' 台' }}</strong>
+          </div>
+          <div class="q-stat">
+            <span>同时播放</span>
+            <strong class="num">{{ detail.active_streams || 0 }}{{ detail.max_concurrent_streams ? ` / ${detail.max_concurrent_streams}` : ' 路' }}</strong>
+          </div>
+          <div class="q-stat">
+            <span>全局限速</span>
+            <strong class="num">{{ detail.speed_limit ? `${detail.speed_limit} Mbps` : '不限' }}</strong>
+          </div>
+        </div>
       </section>
 
       <dl class="props">
@@ -339,10 +366,6 @@ async function saveSites() {
           <dt>当前生效</dt>
           <dd><span class="active-chip">{{ detail.active_site_name }}</span></dd>
         </div>
-        <div><dt>到期时间</dt><dd>{{ expiry.text }}<span v-if="expiry.sub" class="faint"> · {{ expiry.sub }}</span></dd></div>
-        <div><dt>登录设备</dt><dd class="num">{{ detail.session_count }}{{ detail.max_devices ? ` / ${detail.max_devices} 台` : ' 台' }}</dd></div>
-        <div><dt>同时播放</dt><dd class="num">{{ detail.active_streams || 0 }}{{ detail.max_concurrent_streams ? ` / ${detail.max_concurrent_streams} 路` : ' 路（不限）' }}</dd></div>
-        <div><dt>全局限速</dt><dd>{{ detail.speed_limit ? `${detail.speed_limit} Mbps` : '不限' }}</dd></div>
         <div>
           <dt>登录密码</dt>
           <dd class="secret">
@@ -522,18 +545,22 @@ async function saveSites() {
       </section>
 
       <section class="block">
-        <h3>已登录设备</h3>
+        <div class="block-head">
+          <h3>已登录设备（{{ detail.sessions?.length || 0 }}）</h3>
+          <span v-if="detail.sessions?.length" class="faint hint">按所属站点区分会话</span>
+        </div>
         <ul v-if="detail.sessions?.length" class="devices">
           <li v-for="(s, i) in detail.sessions" :key="s.session_id || i">
             <MonitorSmartphone />
             <div>
-              <span>
-                {{ s.device_name || '未知设备' }}
+              <span class="dev-title">
+                <strong>{{ s.device_name || '未知设备' }}</strong>
+                <small v-if="s.site_name" class="tag site">{{ s.site_name }}</small>
                 <small v-if="s.draining" class="tag warn">观影后切换</small>
                 <small v-else-if="s.playing" class="tag good">播放中{{ s.node_name ? ` · ${s.node_name}` : '' }}</small>
                 <small v-else-if="s.node_name" class="tag">{{ s.node_name }}</small>
               </span>
-              <small class="faint" :title="s.client_ip">{{ [s.client, s.site_name, s.client_region || s.client_ip].filter(Boolean).join(' · ') }}</small>
+              <small class="faint" :title="s.client_ip">{{ [s.client || '未知客户端', s.client_region, s.client_ip].filter(Boolean).join(' · ') }}</small>
             </div>
             <small class="faint">{{ relativeTime(s.last_seen_at) }}</small>
             <button
@@ -554,11 +581,13 @@ async function saveSites() {
 
       <section class="block">
         <h3>账号管理</h3>
-        <div class="menu">
+        <div class="menu grid">
           <button type="button" :disabled="!!busy" @click="renew(30)">续期 30 天<ChevronRight /></button>
           <button type="button" :disabled="!!busy" @click="renew(365)">续期 1 年<ChevronRight /></button>
           <button type="button" :disabled="!!busy" @click="resetTraffic">清零已用流量<ChevronRight /></button>
           <button type="button" :disabled="!!busy" @click="resetDanmakuToken">重置弹幕链接<ChevronRight /></button>
+        </div>
+        <div class="menu" style="margin-top: 6px;">
           <button type="button" :disabled="!!busy || !detail.session_count" @click="kick">断开所有设备<ChevronRight /></button>
           <button type="button" :disabled="!!busy" @click="toggle">{{ detail.enabled ? '停用账号' : '启用账号' }}<ChevronRight /></button>
           <button type="button" class="danger" :disabled="!!busy" @click="remove">删除账号<ChevronRight /></button>
@@ -594,15 +623,36 @@ async function saveSites() {
 .usage-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   padding: 16px 18px;
   border-radius: var(--radius);
   background: var(--surface-2);
   border: 1px solid var(--border);
   margin-bottom: 14px;
 }
-.big { font-size: 28px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.15; }
-.usage-card .faint { font-size: 12.5px; margin-bottom: 4px; }
+.usage-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.usage-label { font-size: 11.5px; font-weight: 600; color: var(--text-3); margin-bottom: 2px; }
+.usage-quota-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12px; }
+.big { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.15; }
+.quick-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.q-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.q-stat span { font-size: 11px; color: var(--text-3); }
+.q-stat strong { font-size: 13px; font-weight: 600; }
+.q-stat small { font-size: 11px; }
 
 .props { margin: 0; padding: 6px 0 12px; border-bottom: 1px solid var(--border); }
 .props div { display: flex; align-items: center; gap: 14px; padding: 8px 0; font-size: 13.5px; }
@@ -765,16 +815,20 @@ h3 { margin: 0 0 10px; font-size: 12.5px; font-weight: 600; color: var(--text-2)
 .devices svg { width: 16px; height: 16px; color: var(--text-3); flex: 0 0 16px; }
 .devices div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .devices small { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; vertical-align: 1px; background: var(--surface); color: var(--text-2); }
-.tag.warn { background: var(--warn-soft); color: var(--warn); }
-.tag.good { background: var(--good-soft); color: var(--good); }
+.devices .dev-title { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.devices .dev-title strong { font-weight: 600; }
+.tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; background: var(--surface); color: var(--text-2); border: 1px solid var(--border); }
+.tag.site { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+.tag.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
+.tag.good { background: var(--good-soft); border-color: transparent; color: var(--good); }
 .kick-one { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: var(--text-3); cursor: pointer; flex: 0 0 26px; }
 .kick-one:hover:not(:disabled) { background: var(--bad-soft); color: var(--bad); }
 .kick-one:disabled { opacity: 0.4; cursor: default; }
 .kick-one svg { width: 14px; height: 14px; color: inherit; }
 .none { margin: 0; font-size: 13px; }
 
-.menu { display: flex; flex-direction: column; gap: 4px; }
+.menu { display: flex; flex-direction: column; gap: 6px; }
+.menu.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .menu button {
   display: flex;
   align-items: center;
