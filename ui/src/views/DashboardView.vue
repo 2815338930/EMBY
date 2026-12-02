@@ -226,58 +226,65 @@ const maxRequests = computed(() => Math.max(1, ...(insights.value?.hourly_reques
 
           <ul v-if="displayedSessions.length" class="live-list">
             <li v-for="s in displayedSessions" :key="s.session_id">
-              <span class="dev-badge"><MonitorSmartphone /></span>
-              <div class="live-main">
-                <div class="live-title">
-                  <RouterLink class="live-user" :to="{ path: '/share', query: { user: String(s.share_user_id) } }">
-                    {{ s.username }}
-                  </RouterLink>
-                  <span class="live-device">{{ [s.device_name || '未知设备', s.client].filter(Boolean).join(' · ') }}</span>
+              <div class="live-head">
+                <span class="dev-badge"><MonitorSmartphone /></span>
+                <div class="live-identity">
+                  <div class="live-title">
+                    <RouterLink class="live-user" :to="{ path: '/share', query: { user: String(s.share_user_id) } }">
+                      {{ s.username }}
+                    </RouterLink>
+                    <span class="live-device">{{ [s.device_name || '未知设备', s.client].filter(Boolean).join(' · ') }}</span>
+                  </div>
+                  <div class="live-status-row">
+                    <span v-if="s.draining" class="pill warn">观影后切换</span>
+                    <span v-if="s.playing && s.now_playing_paused" class="pill warn">已暂停{{ s.node_name ? ` · ${s.node_name}` : '' }}</span>
+                    <span v-else-if="s.playing && !s.draining" class="pill good">播放中{{ s.node_name ? ` · ${s.node_name}` : '' }}</span>
+                    <span v-else-if="!s.playing && !s.draining && s.node_name" class="pill">{{ s.node_name }}</span>
+                    <span v-if="s.site_name" class="pill">{{ s.site_name }}</span>
+                  </div>
                 </div>
-                <div v-if="s.playing && (s.now_playing_title || s.now_playing_position_seconds != null)" class="live-media">
+                <div class="live-right">
+                  <span class="faint live-time">{{ relativeTime(s.last_seen_at) }}</span>
+                  <button
+                    type="button"
+                    class="kick-btn"
+                    :disabled="kickingSessionId === s.session_id"
+                    title="断开该设备"
+                    aria-label="断开该设备"
+                    @click="kickLiveSession(s)"
+                  >
+                    <X />
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="s.playing && (s.now_playing_title || s.now_playing_position_seconds != null)" class="live-media-box">
+                <div class="live-media">
                   <span v-if="s.now_playing_title" class="live-media-title" :title="s.now_playing_title">{{ s.now_playing_title }}</span>
                   <span v-if="s.now_playing_position_seconds != null" class="live-media-time num">
                     {{ playbackTime(s.now_playing_position_seconds) }}{{ s.now_playing_duration_seconds ? ` / ${playbackTime(s.now_playing_duration_seconds)}` : '' }}
                   </span>
                 </div>
                 <div
-                  v-if="s.playing && s.now_playing_duration_seconds && s.now_playing_position_seconds != null"
+                  v-if="s.now_playing_duration_seconds && s.now_playing_position_seconds != null"
                   class="live-progress"
                   :title="`${Math.min(100, Math.round((s.now_playing_position_seconds / s.now_playing_duration_seconds) * 100))}%`"
                 >
                   <span :style="{ width: `${Math.min(100, Math.max(0, (s.now_playing_position_seconds / s.now_playing_duration_seconds) * 100))}%` }" />
                 </div>
-                <div class="live-tags">
-                  <span v-if="s.draining" class="pill warn">观影后切换</span>
-                  <span v-if="s.playing && s.now_playing_paused" class="pill warn">已暂停{{ s.node_name ? ` · ${s.node_name}` : '' }}</span>
-                  <span v-else-if="s.playing && !s.draining" class="pill good">播放中{{ s.node_name ? ` · ${s.node_name}` : '' }}</span>
-                  <span v-else-if="!s.playing && !s.draining && s.node_name" class="pill">{{ s.node_name }}</span>
-                  <span class="faint live-meta" :title="s.client_ip">
-                    {{ [s.site_name, s.client_region && s.client_ip ? `${s.client_region} (${s.client_ip})` : (s.client_region || s.client_ip)].filter(Boolean).join(' · ') }}
-                  </span>
-                </div>
-                <div v-if="s.user_traffic_used != null || s.user_session_count" class="live-submeta faint num">
-                  <span v-if="s.user_traffic_used != null">
-                    流量 {{ formatBytes(s.user_traffic_used) }}{{ s.user_traffic_quota ? ` / ${formatBytes(s.user_traffic_quota)}` : '' }}
-                  </span>
-                  <span v-if="s.user_session_count">
-                    设备 {{ s.user_session_count }}{{ s.user_max_devices ? `/${s.user_max_devices}` : '' }}
-                  </span>
-                  <span v-if="s.speed_limit">限速 {{ s.speed_limit }} Mbps</span>
-                </div>
               </div>
-              <div class="live-right">
-                <span class="faint live-time">{{ relativeTime(s.last_seen_at) }}</span>
-                <button
-                  type="button"
-                  class="kick-btn"
-                  :disabled="kickingSessionId === s.session_id"
-                  title="断开该设备"
-                  aria-label="断开该设备"
-                  @click="kickLiveSession(s)"
-                >
-                  <X />
-                </button>
+
+              <div class="live-foot">
+                <span v-if="s.client_region || s.client_ip" class="live-chip" :title="s.client_ip">
+                  {{ [s.client_region, s.client_ip].filter(Boolean).join(' · ') }}
+                </span>
+                <span v-if="s.user_traffic_used != null" class="live-chip num">
+                  流量 {{ formatBytes(s.user_traffic_used) }}{{ s.user_traffic_quota ? ` / ${formatBytes(s.user_traffic_quota)}` : '' }}
+                </span>
+                <span v-if="s.user_session_count" class="live-chip num">
+                  设备 {{ s.user_session_count }}{{ s.user_max_devices ? `/${s.user_max_devices}` : '' }}
+                </span>
+                <span v-if="s.speed_limit" class="live-chip num">限速 {{ s.speed_limit }} Mbps</span>
               </div>
             </li>
           </ul>
@@ -527,20 +534,21 @@ h2 {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-height: 318px;
+  gap: 10px;
+  max-height: 360px;
   overflow-y: auto;
 }
 .live-list li {
   display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 13px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
   border: 1px solid var(--border);
   font-size: 13px;
 }
+.live-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .dev-badge {
   display: grid;
   place-items: center;
@@ -553,20 +561,21 @@ h2 {
   flex: 0 0 32px;
 }
 .dev-badge svg { width: 15px; height: 15px; }
-.live-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.live-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.live-user { color: inherit; font-weight: 600; white-space: nowrap; text-decoration: none; }
+.live-identity { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.live-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.live-user { color: inherit; font-weight: 700; white-space: nowrap; text-decoration: none; }
 .live-user:hover, .live-user:focus-visible { text-decoration: underline; }
 .live-device { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-media { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 13px; }
-.live-media-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-media-time { flex-shrink: 0; color: var(--text-2); font-size: 12px; white-space: nowrap; }
-.live-progress { height: 3px; width: 100%; border-radius: 999px; background: var(--border); overflow: hidden; margin: 2px 0; }
+.live-status-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.live-media-box { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); }
+.live-media { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; font-size: 12.5px; }
+.live-media-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-media-time { flex-shrink: 0; color: var(--text-2); font-size: 11.5px; white-space: nowrap; }
+.live-progress { height: 4px; width: 100%; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .live-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 300ms var(--ease); }
-.live-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.live-meta { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-submeta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; }
-.live-right { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.live-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.live-chip { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); font-size: 11px; color: var(--text-2); line-height: 1.35; word-break: break-all; }
+.live-right { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
 .live-time { font-size: 11.5px; white-space: nowrap; }
 
 .live-empty {
