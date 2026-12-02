@@ -270,20 +270,29 @@ func (a *App) handleEmbyWebhookIngest(w http.ResponseWriter, r *http.Request) {
 		a.jsonOK(w, map[string]string{"status": "ignored", "reason": "disabled"})
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 512<<10))
-	if err != nil {
-		a.jsonErr(w, http.StatusBadRequest, "read body failed")
-		return
-	}
+	var body []byte
 	// Emby sends either application/json or multipart/form-data with "data" field.
-	var payload embyWebhookPayload
 	if strings.Contains(strings.ToLower(r.Header.Get("Content-Type")), "multipart/form-data") {
-		if err := r.ParseMultipartForm(512 << 10); err == nil {
-			if raw := strings.TrimSpace(r.FormValue("data")); raw != "" {
-				body = []byte(raw)
-			}
+		r.Body = http.MaxBytesReader(w, r.Body, 512<<10)
+		if err := r.ParseMultipartForm(512 << 10); err != nil {
+			a.jsonErr(w, http.StatusBadRequest, "invalid multipart form")
+			return
+		}
+		raw := strings.TrimSpace(r.FormValue("data"))
+		if raw == "" {
+			a.jsonErr(w, http.StatusBadRequest, "missing multipart data field")
+			return
+		}
+		body = []byte(raw)
+	} else {
+		var readErr error
+		body, readErr = io.ReadAll(io.LimitReader(r.Body, 512<<10))
+		if readErr != nil {
+			a.jsonErr(w, http.StatusBadRequest, "read body failed")
+			return
 		}
 	}
+	var payload embyWebhookPayload
 	if err := json.Unmarshal(body, &payload); err != nil {
 		a.jsonErr(w, http.StatusBadRequest, "invalid emby webhook json")
 		return

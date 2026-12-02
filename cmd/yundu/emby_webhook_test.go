@@ -58,6 +58,16 @@ func TestEmbyWebhookFormattingAndAuth(t *testing.T) {
 	if recIgnored.Code != http.StatusOK || !strings.Contains(recIgnored.Body.String(), "ignored") {
 		t.Fatalf("expected 200 ignored, got %d %s", recIgnored.Code, recIgnored.Body.String())
 	}
+
+	// Valid multipart/form-data payload should parse "data" field cleanly.
+	mpBody := "--testboundary\r\nContent-Disposition: form-data; name=\"data\"\r\n\r\n{\"Event\":\"library.new\",\"Item\":{\"Name\":\"Test Movie\"}}\r\n--testboundary--\r\n"
+	reqMP := httptest.NewRequest(http.MethodPost, "/api/webhook/emby?token=secret-token-123", strings.NewReader(mpBody))
+	reqMP.Header.Set("Content-Type", "multipart/form-data; boundary=testboundary")
+	recMP := httptest.NewRecorder()
+	app.handleEmbyWebhookIngest(recMP, reqMP)
+	if recMP.Code != http.StatusOK || !strings.Contains(recMP.Body.String(), "accepted") {
+		t.Fatalf("expected 200 accepted for multipart webhook, got %d %s", recMP.Code, recMP.Body.String())
+	}
 }
 
 func TestHiddenLibrariesFilter(t *testing.T) {
